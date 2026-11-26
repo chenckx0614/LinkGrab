@@ -84,7 +84,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
-import com.linkgrab.app.ui.glass.GlassBlurBand
+import com.linkgrab.app.ui.glass.LinkGrabBottomBar
 import com.linkgrab.app.ui.glass.glassRecordingActive
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -112,7 +112,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import com.linkgrab.app.ui.screens.AboutScreen
 import com.linkgrab.app.ui.screens.BatchResultScreen
-import com.linkgrab.app.ui.screens.BottomBarStyleScreen
 import com.linkgrab.app.ui.screens.DonateScreen
 import com.linkgrab.app.ui.screens.DownloadsScreen
 import com.linkgrab.app.ui.screens.FileTransferScreen
@@ -130,13 +129,7 @@ import com.linkgrab.app.ui.screens.GameUrl
 import com.linkgrab.app.ui.screens.ToolWebScreen
 import com.linkgrab.app.ui.screens.UpdateLogScreen
 import com.linkgrab.app.ui.screens.UpdateSettingsScreen
-import com.linkgrab.app.ui.glass.HarmonyOS7BottomTabs
-import com.linkgrab.app.ui.glass.HarmonyOS7TabItem
 import com.linkgrab.app.ui.glass.IOS26UpdateDialog
-import com.linkgrab.app.ui.glass.Md3BottomTabs
-import com.linkgrab.app.ui.glass.Md3TabItem
-import com.linkgrab.app.ui.glass.NexioBottomTabs
-import com.linkgrab.app.ui.glass.NexioBottomTab
 import com.linkgrab.app.ui.screens.VideoToAudioScreen
 import com.linkgrab.app.ui.theme.iosBackground
 import com.linkgrab.app.ui.theme.iosBlue
@@ -159,7 +152,6 @@ sealed class Screen(val route: String, val title: String) {
     data object Result : Screen("result", "解析结果")
     data object UpdateLog : Screen("update_log", "更新日志")
     data object UpdateSettings : Screen("update_settings", "更新设置")
-    data object BottomBarStyle : Screen("bottom_bar_style", "底栏样式")
     data object Downloads : Screen("downloads", "下载管理")
     data object BatchResult : Screen("batch_result", "批量解析")
     data object About : Screen("about", "关于应用")
@@ -371,7 +363,6 @@ private fun MainTabs(
     onNavigateToDownloads: () -> Unit,
     onNavigateToAbout: () -> Unit,
     onNavigateToGame: () -> Unit,
-    onNavigateToBottomBarStyle: () -> Unit,
     onNavigateToFileTransfer: () -> Unit,
     onNavigateToPanDirect: () -> Unit = {},
 ) {
@@ -399,7 +390,6 @@ private fun MainTabs(
             onNavigateToUpdateSettings = onNavigateToUpdateSettings,
             onNavigateToDownloads = onNavigateToDownloads,
             onNavigateToAbout = onNavigateToAbout,
-            onNavigateToBottomBarStyle = onNavigateToBottomBarStyle,
         )
         else -> ToolboxScreen(
             onNavigateToVideoToAudio = onNavigateToVideoToAudio,
@@ -454,7 +444,6 @@ fun AppNavigation(
     val screenWpx = with(LocalDensity.current) {
         LocalConfiguration.current.screenWidthDp.dp.toPx()
     }
-    val bottomBarStyle by viewModel.bottomBarStyle.collectAsState()
     val context = LocalContext.current
     // 主 tab pager：提升到这里是为了让底栏（AppNavigation 层）也能驱动翻页。
     val mainPagerState = rememberPagerState(initialPage = 0) { 3 }
@@ -554,8 +543,7 @@ fun AppNavigation(
             // 被录进 GraphicsLayer 后只拿得到一部分帧 —— 页面会出现大片
             // 灰块/白块、图片和列表缺一半（同一页面用系统浏览器打开是完整的）。
             // 所以非主标签页一律不进采样层，WebView 页面从此不再被录制。
-            // MD3 底栏是实底容器，用不到采样层
-            val recordNavBackdrop = glassOn && !transitioning && onMainTabs && bottomBarStyle != 3
+            val recordNavBackdrop = glassOn && !transitioning && onMainTabs
             NavHost(
                 navController = navController,
                 startDestination = Screen.MainTabs.route,
@@ -571,11 +559,10 @@ fun AppNavigation(
                 exitTransition = { guideExit },
             ) {
                 GuideScreen(
-                    viewModel = viewModel,
                     onFinished = { previewRect ->
                         viewModel.markGuideShown()
                         pendingGuide = false
-                        // 记下预览条的位置，底栏会从那里"落"到屏幕底部。
+                        // 记下「完成」按钮的位置，底栏会从那里"落"到屏幕底部。
                         barEntryFrom = previewRect
                         navController.navigate(Screen.MainTabs.route) {
                             popUpTo(Screen.Guide.route) { inclusive = true }
@@ -633,9 +620,6 @@ fun AppNavigation(
                     onNavigateToAbout = {
                         navController.navigate(Screen.About.route)
                     },
-                    onNavigateToBottomBarStyle = {
-                        navController.navigate(Screen.BottomBarStyle.route)
-                    },
                 )
                 val dockInset = softGlassDockInset()
                 val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -644,17 +628,6 @@ fun AppNavigation(
                     animationSpec = spring(dampingRatio = 1f, stiffness = 580f, visibilityThreshold = 0.001f),
                     label = "Soft glass dock visibility",
                 )
-                // 底栏脚下那条渐隐模糊带；无材质档由它自己退成纯色渐变
-                if (bottomBarStyle != 3 && !transitioning && onMainTabs && dockHidden < 0.999f) {
-                    GlassBlurBand(
-                        backdrop = liquidBackdrop,
-                        height = LinkGrabUi.DockHeight + dockInset + 32.dp,
-                        tint = iosBackground(),
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                        fromBottom = true,
-                        alpha = { 1f - dockHidden },
-                    )
-                }
                 run {
             // 底栏退场/回归动画（v2.5.38）：push 时底栏不再瞬间消失，而是
             // 跟底层页一起被推走（左移 30% 屏宽）并渐隐——与页面转场同一
@@ -715,83 +688,13 @@ fun AppNavigation(
                 val onTabSelected: (Int) -> Unit = { index ->
                     pagerScope.launch { mainPagerState.animateMainTabTo(index) }
                 }
-                val bottomModifier = Modifier.padding(horizontal = 16.dp).then(
-                    Modifier.padding(bottom = dockInset),
+                // 悬浮胶囊自己居中，这里只留底部安全距离
+                LinkGrabBottomBar(
+                    selectedTabIndex = { selectedIndex },
+                    onTabSelected = onTabSelected,
+                    backdrop = liquidBackdrop,
+                    modifier = Modifier.padding(bottom = dockInset),
                 )
-
-                when (bottomBarStyle) {
-                    2 -> HarmonyOS7BottomTabs(
-                        selectedTabIndex = { selectedIndex },
-                        onTabSelected = onTabSelected,
-                        backdrop = liquidBackdrop,
-                        tabsCount = 3,
-                        modifier = bottomModifier,
-                    ) { selectIndex, reportPress ->
-                        HarmonyOS7TabItem(
-                            Icons.Default.Home,
-                            "首页",
-                            selected = selectedIndex == 0,
-                            onPress = { reportPress(0, it) },
-                            modifier = Modifier.weight(1f),
-                        ) { selectIndex(0) }
-                        HarmonyOS7TabItem(
-                            Icons.Default.Person,
-                            "我的",
-                            selected = selectedIndex == 1,
-                            onPress = { reportPress(1, it) },
-                            modifier = Modifier.weight(1f),
-                        ) { selectIndex(1) }
-                        HarmonyOS7TabItem(
-                            Icons.Default.Build,
-                            "工具箱",
-                            selected = selectedIndex == 2,
-                            onPress = { reportPress(2, it) },
-                            modifier = Modifier.weight(1f),
-                        ) { selectIndex(2) }
-                    }
-                    3 -> Md3BottomTabs(
-                        selectedTabIndex = { selectedIndex },
-                        onTabSelected = onTabSelected,
-                        backdrop = liquidBackdrop,
-                        tabsCount = 3,
-                        // MD3 规范：贴边通栏实底，不走悬浮胶囊的外边距
-                        modifier = Modifier.navigationBarsPadding(),
-                    ) { selectIndex ->
-                        Md3TabItem(
-                            Icons.Default.Home,
-                            "首页",
-                            selected = selectedIndex == 0,
-                            modifier = Modifier.weight(1f),
-                        ) { selectIndex(0) }
-                        Md3TabItem(
-                            Icons.Default.Person,
-                            "我的",
-                            selected = selectedIndex == 1,
-                            modifier = Modifier.weight(1f),
-                        ) { selectIndex(1) }
-                        Md3TabItem(
-                            Icons.Default.Build,
-                            "工具箱",
-                            selected = selectedIndex == 2,
-                            modifier = Modifier.weight(1f),
-                        ) { selectIndex(2) }
-                    }
-                    else -> {
-                        // 默认（原 iOS27 的位置）：Nexio 液态玻璃胶囊。
-                        NexioBottomTabs(
-                            selectedTabIndex = { selectedIndex },
-                            onTabSelected = onTabSelected,
-                            backdrop = liquidBackdrop,
-                            tabsCount = 3,
-                            // Nexio 风格：较窄的悬浮胶囊（参照其 0.63f 宽度）
-                            modifier = bottomModifier.fillMaxWidth(0.66f),
-                        ) {
-                            NexioBottomTab(Icons.Default.Home, "首页", Modifier.weight(1f))
-                            NexioBottomTab(Icons.Default.Person, "我的", Modifier.weight(1f))
-                            NexioBottomTab(Icons.Default.Build, "工具箱", Modifier.weight(1f))
-                        }
-                    }
-                }
                 } // 落位动画层
             }
                 }
@@ -812,12 +715,6 @@ fun AppNavigation(
             }
             iosPage(Screen.UpdateSettings.route) {
                 UpdateSettingsScreen(
-                    viewModel = viewModel,
-                    onBack = { navController.popBackStack() },
-                )
-            }
-            iosPage(Screen.BottomBarStyle.route) {
-                BottomBarStyleScreen(
                     viewModel = viewModel,
                     onBack = { navController.popBackStack() },
                 )

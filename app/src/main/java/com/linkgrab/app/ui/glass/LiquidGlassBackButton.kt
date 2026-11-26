@@ -107,7 +107,7 @@ fun LiquidGlassTopBarButton(
     // drawBackdrop 靠引用比较 shape/effects/onDrawSurface：lambda 每次新建会让节点
     // 每帧 update → 重新录制采样层。这里全部 remember 住。
     val shapeBlock: () -> androidx.compose.ui.graphics.Shape = remember { { CircleShape } }
-    val glassStyle = rememberGlassStyle(if (darkBackground) LinkGrabGlass.DarkFill else ThemeFill)
+    val glassStyle = rememberGlassStyle(fill = if (darkBackground) LinkGrabGlass.DarkFill else ThemeFill)
     val blurPx = rememberGlassBlurPx(GlassSize.Chrome)
     // 材质透明度跟随顶栏滚动：用状态承接，图层 lambda 保持同一实例
     val materialAlphaState = remember { mutableFloatStateOf(materialAlpha) }

@@ -160,7 +160,8 @@ FFmpeg（音视频处理）和 ExoPlayer 的原生库占了大部分体积。如
 纯粹是个人项目，顺便说下技术选型，给同样在写 Compose 的朋友参考：
 
 - Kotlin + Jetpack Compose（Material 3）
-- SoftGlass（源码内置，Apache-2.0）— 玻璃材质渲染，柔光 / 液态 / 清透磨砂三档可切换，底栏和吸顶头都靠它
+- SoftGlass（源码内置，Apache-2.0）— 玻璃材质渲染，柔光 / 液态 / 清透磨砂 / 无材质四档可切换，底栏和吸顶头都靠它
+- NexioUI（源码内置，Apache-2.0）— 主界面底栏
 - Navigation Compose — 自定义转场，`iosPage` 封装统一入口
 - Coil 3 — 图片加载
 - OkHttp + kotlinx.serialization — 网络与 JSON

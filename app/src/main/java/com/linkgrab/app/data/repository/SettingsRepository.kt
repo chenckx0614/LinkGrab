@@ -20,7 +20,6 @@ class SettingsRepository(private val context: Context) {
         private val MATERIAL_KEY = intPreferencesKey("material")
         private val LIVE_UPDATES_KEY = intPreferencesKey("live_updates")
         private val GUIDE_SHOWN_KEY = intPreferencesKey("guide_shown")
-        private val BOTTOM_BAR_STYLE_KEY = intPreferencesKey("bottom_bar_style")
         private val AUTO_CHECK_UPDATE_KEY = intPreferencesKey("auto_check_update")
         private val UPDATE_REMINDER_KEY = intPreferencesKey("update_reminder")
         private val DOWNLOAD_SOURCE_KEY = stringPreferencesKey("download_source")
@@ -55,13 +54,6 @@ class SettingsRepository(private val context: Context) {
         preferences[GUIDE_SHOWN_KEY] == null
     }
 
-    val bottomBarStyle: Flow<Int> = context.dataStore.data.map { preferences ->
-        // Keep existing IDs for the remaining styles. Removed styles use the default dock.
-        when (val style = preferences[BOTTOM_BAR_STYLE_KEY]) {
-            2, 3 -> style
-            else -> 0
-        }
-    }
 
     val autoCheckUpdate: Flow<Boolean> = context.dataStore.data.map { preferences ->
         preferences[AUTO_CHECK_UPDATE_KEY] != 0 // 默认开
@@ -112,12 +104,6 @@ class SettingsRepository(private val context: Context) {
     suspend fun setGuideShown() {
         context.dataStore.edit { preferences ->
             preferences[GUIDE_SHOWN_KEY] = 1 // 看过欢迎页
-        }
-    }
-
-    suspend fun setBottomBarStyle(style: Int) {
-        context.dataStore.edit { preferences ->
-            preferences[BOTTOM_BAR_STYLE_KEY] = if (style in 2..3) style else 0
         }
     }
 

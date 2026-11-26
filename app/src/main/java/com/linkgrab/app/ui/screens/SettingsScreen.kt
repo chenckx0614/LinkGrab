@@ -1,11 +1,10 @@
 package com.linkgrab.app.ui.screens
 
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.haooz.softglass.GlassMaterialLevel
-import com.linkgrab.app.ui.glass.GlassSelectItem
-import com.linkgrab.app.ui.glass.GlassSelectMenu
+import com.linkgrab.app.ui.glass.GlassMaterialMenu
 import com.linkgrab.app.ui.glass.materialEntries
 import com.linkgrab.app.ui.glass.materialLabel
 import android.Manifest
@@ -75,6 +74,7 @@ import com.linkgrab.app.ui.theme.iosLabel
 import com.linkgrab.app.ui.theme.iosGroupedBackground
 import com.linkgrab.app.ui.theme.iosSecondaryLabel
 import com.linkgrab.app.ui.theme.iosDisclosureColor
+import com.linkgrab.app.ui.designsystem.bottomBarClearance
 import com.linkgrab.app.ui.theme.iosBlue
 import com.linkgrab.app.viewmodel.MainViewModel
 
@@ -84,13 +84,11 @@ fun SettingsScreen(
     onNavigateToUpdateSettings: () -> Unit = {},
     onNavigateToDownloads: () -> Unit = {},
     onNavigateToAbout: () -> Unit = {},
-    onNavigateToBottomBarStyle: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val colorMode by viewModel.colorMode.collectAsState()
     val material by viewModel.material.collectAsState()
     val liveUpdates by viewModel.liveUpdatesEnabled.collectAsState()
-    val bottomBarStyle by viewModel.bottomBarStyle.collectAsState()
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) viewModel.toggleLiveUpdates(true) }
 
     IOS26Canvas {
@@ -99,19 +97,17 @@ fun SettingsScreen(
         var materialAnchor by remember { mutableStateOf<Rect?>(null) }
         IOS26StickyPage(
             title = "我的",
+            bottomSpacing = bottomBarClearance(),
             // 材质下拉展开时强制录制页面内容，玻璃面板底下才有东西可采样
             recordBackdrop = materialExpanded,
             overlay = { backdrop ->
-                GlassSelectMenu(
+                GlassMaterialMenu(
                     expanded = materialExpanded,
                     onDismiss = { materialExpanded = false },
                     backdrop = backdrop,
                     anchor = materialAnchor,
-                    items = materialEntries().map { (level, label) ->
-                        GlassSelectItem(text = label, selected = material == level) {
-                            viewModel.setMaterial(level)
-                        }
-                    },
+                    selected = material ?: GlassMaterialLevel.SOFT,
+                    onSelect = { viewModel.setMaterial(it) },
                 )
             },
         ) {
@@ -146,9 +142,7 @@ fun SettingsScreen(
             item {
                 SectionLabel("外观")
                 IOS26Panel(Modifier.fillMaxWidth()) {
-                    // 应用材质效果：一行入口 + 浮在页面上的玻璃下拉（四档，见 GlassSelectMenu）
-                    var materialExpanded by remember { mutableStateOf(false) }
-                    var materialAnchor by remember { mutableStateOf<Rect?>(null) }
+                    // 应用材质效果：一行入口 + 从这一行长出来的玻璃下拉（四档，见 GlassMaterialMenu）
                     val materialHaptic = LocalHapticFeedback.current
                     val materialChevron by animateFloatAsState(
                         targetValue = if (materialExpanded) 90f else 0f,
@@ -158,7 +152,7 @@ fun SettingsScreen(
                     IOS26ListRow(
                         "应用材质效果",
                         "底栏、按钮和菜单的玻璃质感",
-                        modifier = Modifier.onGloballyPositioned { materialAnchor = it.boundsInWindow() },
+                        modifier = Modifier.onGloballyPositioned { materialAnchor = it.boundsInRoot() },
                         onClick = {
                             materialHaptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                             materialExpanded = !materialExpanded
@@ -234,26 +228,6 @@ fun SettingsScreen(
                                 viewModel.setColorMode(2); modeExpanded = false
                             }
                         }
-                    }
-                    IOS26Divider(Modifier.padding(vertical = 4.dp))
-                    val styleName = when (bottomBarStyle) {
-                        2 -> "HarmonyOS 7"; 3 -> "Material 3"; else -> "默认悬浮胶囊"
-                    }
-                    IOS26ListRow(
-                        "底栏样式",
-                        "四种底栏可视化预览选择",
-                        onClick = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            onNavigateToBottomBarStyle()
-                        },
-                    ) {
-                        Text(styleName, color = iosSecondaryLabel(), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                        Icon(
-                            Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = iosDisclosureColor(),
-                            modifier = Modifier.size(IOS26IconSize.Disclosure),
-                        )
                     }
                 }
             }

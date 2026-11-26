@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -35,6 +36,10 @@ fun softGlassDockInset() = maxOf(
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 2.dp,
     22.dp,
 )
+
+/** 主标签页的列表底部留白：悬浮底栏的高度 + 底部安全距离 + 一点呼吸。 */
+@Composable
+fun bottomBarClearance(): Dp = LinkGrabUi.DockHeight + softGlassDockInset() + 16.dp
 
 fun linkGrabUiColors(dark: Boolean) = if (dark) darkColorScheme(
     background = Color(0xFF101010), onBackground = Color(0xFFE8E8E8),

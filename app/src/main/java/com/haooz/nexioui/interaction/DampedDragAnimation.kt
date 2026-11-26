@@ -1,27 +1,37 @@
-package com.linkgrab.app.ui.glass
+package com.haooz.nexioui.interaction
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatorMutex
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.abs
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /**
- * Ported from Kyant0/AndroidLiquidGlass (catalog/utils/DampedDragAnimation.kt).
+ * 带阻尼与按压缩放的可拖动数值动画。
  *
- * Drives the selection capsule: drag with damping, spring snap on release,
- * press progress and squash-and-stretch scale values, plus a velocity signal
- * used by the liquid lens distortion.
+ * 复刻自 AndroidLiquidGlass-kmp 的 `DampedDragAnimation`：拖动改变 [value]，
+ * 松手后按压态回弹；若目标值与当前值不一致，等接近目标后再结束按压。
+ *
+ * @param animationScope 驱动所有动画的作用域。
+ * @param initialValue 初始值。
+ * @param valueRange 允许的取值区间。
+ * @param visibilityThreshold 弹簧结束阈值。
+ * @param initialScale 未按压时的缩放。
+ * @param pressedScale 按压时的缩放。
+ * @param onDragStarted 开始拖动回调，参数为按下的位置。
+ * @param onDragStopped 结束拖动回调。
+ * @param onDrag 拖动过程回调，参数为节点尺寸与增量。
  */
 class DampedDragAnimation(
     private val animationScope: CoroutineScope,
@@ -61,18 +71,9 @@ class DampedDragAnimation(
 
     private val velocityTracker = VelocityTracker()
 
-    /**
-     * 是否由拖拽驱动当前这一轮动画。
-     *
-     * 普通字段而非 State：它只在 drawBackdrop 的 effects lambda（绘制阶段）
-     * 里读取，不需要触发重组。用途是让最贵的 chromaticAberration 只在拖拽
-     * 时开启，点击切换直接跳过 —— 点击是最频繁的操作，能省下大量 AGSL 采样。
-     */
-    var dragDriven: Boolean = false
-        private set
-
     val value: Float get() = valueAnimation.value
-    val progress: Float get() = (value - valueRange.start) / (valueRange.endInclusive - valueRange.start)
+    val progress: Float
+        get() = (value - valueRange.start) / (valueRange.endInclusive - valueRange.start)
     val targetValue: Float get() = valueAnimation.targetValue
     val pressProgress: Float get() = pressProgressAnimation.value
     val scaleX: Float get() = scaleXAnimation.value
@@ -82,7 +83,6 @@ class DampedDragAnimation(
     val modifier: Modifier = Modifier.pointerInput(Unit) {
         inspectDragGestures(
             onDragStart = { down ->
-                dragDriven = true
                 onDragStarted(down.position)
                 press()
             },
@@ -93,21 +93,23 @@ class DampedDragAnimation(
             onDragCancel = {
                 onDragStopped()
                 release()
-            }
+            },
         ) { change, dragAmount ->
             onDrag(size, dragAmount)
         }
     }
 
-    fun press(peak: Float = 1f) {
+    /** 进入按压态：重置速度追踪并放大到 [pressedScale]。 */
+    fun press() {
         velocityTracker.resetTracking()
         animationScope.launch {
-            launch { pressProgressAnimation.animateTo(peak, pressProgressAnimationSpec) }
-            launch { scaleXAnimation.animateTo(1f + (pressedScale - 1f) * peak, scaleXAnimationSpec) }
-            launch { scaleYAnimation.animateTo(1f + (pressedScale - 1f) * peak, scaleYAnimationSpec) }
+            launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
+            launch { scaleXAnimation.animateTo(pressedScale, scaleXAnimationSpec) }
+            launch { scaleYAnimation.animateTo(pressedScale, scaleYAnimationSpec) }
         }
     }
 
+    /** 退出按压态；若数值仍在动画中，等接近目标后再回弹缩放。 */
     fun release() {
         animationScope.launch {
             withFrameNanos { }
@@ -123,6 +125,7 @@ class DampedDragAnimation(
         }
     }
 
+    /** 只更新目标值，不改按压态。 */
     fun updateValue(value: Float) {
         val targetValue = value.coerceIn(valueRange)
         animationScope.launch {
@@ -130,15 +133,11 @@ class DampedDragAnimation(
         }
     }
 
-    /**
-     * @param pressPeak 按压峰值，控制 lens/阴影强度（点击用较低值减负）。
-     * @param fromDrag 是否由拖拽收尾触发；拖拽时允许开启 chromaticAberration。
-     */
-    fun animateToValue(value: Float, pressPeak: Float = 1f, fromDrag: Boolean = false) {
-        dragDriven = fromDrag
+    /** 带动画移动到目标值：自动 press → animate → release。 */
+    fun animateToValue(value: Float) {
         animationScope.launch {
             mutatorMutex.mutate {
-                press(pressPeak)
+                press()
                 val targetValue = value.coerceIn(valueRange)
                 launch { valueAnimation.animateTo(targetValue, valueAnimationSpec) }
                 if (velocity != 0f) {
@@ -149,11 +148,7 @@ class DampedDragAnimation(
         }
     }
 
-    /**
-     * 只移动并保持按压态，不自动 release。
-     * 供 tab 按下跟手用（Nexio 风格底栏）：飞行动画结束仍保持玻璃高光，
-     * 等松手再由外层 gesture 层 release。
-     */
+    /** 移动并保持按压态，不自动 release；等调用方稍后自行 [release]。 */
     fun animateToValueKeepingPress(value: Float) {
         animationScope.launch {
             mutatorMutex.mutate {
@@ -169,10 +164,11 @@ class DampedDragAnimation(
 
     private fun updateVelocity() {
         velocityTracker.addPosition(
-            System.currentTimeMillis(),
-            Offset(value, 0f)
+            Clock.System.now().toEpochMilliseconds(),
+            Offset(value, 0f),
         )
-        val targetVelocity = velocityTracker.calculateVelocity().x / (valueRange.endInclusive - valueRange.start)
+        val targetVelocity =
+            velocityTracker.calculateVelocity().x / (valueRange.endInclusive - valueRange.start)
         animationScope.launch { velocityAnimation.animateTo(targetVelocity, velocityAnimationSpec) }
     }
 }

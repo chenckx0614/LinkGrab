@@ -21,12 +21,14 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.haooz.softglass.GlassMaterialLevel
+import com.haooz.softglass.GlassPreset
 import com.haooz.softglass.LocalGlassMaterialLevel
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
@@ -76,18 +78,22 @@ fun glassBlurDp(level: GlassMaterialLevel, size: GlassSize): Float = with(level.
 
 /**
  * 档位 → 样式。柔光与液态共用同一份几何、边光和反射，液态只把边缘折射换成位移场并改走清透调色；
- * 清透磨砂和无材质关掉折射与方向光。
+ * 清透磨砂和无材质关掉折射与方向光。口径与 nexioui 的 `NexioMaterial.chromeGlassStyle` 一致。
  *
+ * [base] 是基准样式：悬浮件传库默认档（[GlassPreset.Default.style]），底栏 / 面板只是换填充和基调。
  * 注意顺序：`liquidClear()` 必须排在 `filled()` 之后，基调会把调色字段写回柔光档的值。
  */
 fun resolveGlassStyle(
     level: GlassMaterialLevel,
     isDark: Boolean,
+    base: SoftGlassStyle = GlassPreset.Default.style,
     fill: GlassFill = ThemeFill,
     tone: GlassTone = BrightTone,
-    lens: LiquidLens = LiquidLens(),
+    lens: LiquidLens? = null,
 ): SoftGlassStyle {
-    val filled = SoftGlassStyle(fill = fill, tone = tone, liquidLens = lens).filled(isDark)
+    val filled = base
+        .copy(fill = fill, tone = tone, liquidLens = lens ?: base.liquidLens)
+        .filled(isDark)
     return when (level) {
         GlassMaterialLevel.SOFT -> filled
         GlassMaterialLevel.LIQUID -> filled.copy(liquidRefraction = true).liquidClear()
@@ -99,13 +105,16 @@ fun resolveGlassStyle(
 /** 当前档位下的玻璃样式。档位和深浅都进了 key，切档当场生效，不用重启。 */
 @Composable
 fun rememberGlassStyle(
+    base: SoftGlassStyle = GlassPreset.Default.style,
+    isDark: Boolean = isInDarkTheme(),
     fill: GlassFill = ThemeFill,
     tone: GlassTone = BrightTone,
-    lens: LiquidLens = LiquidLens(),
+    lens: LiquidLens? = null,
 ): SoftGlassStyle {
     val level = LocalGlassMaterialLevel.current
-    val dark = isInDarkTheme()
-    return remember(level, dark, fill, tone, lens) { resolveGlassStyle(level, dark, fill, tone, lens) }
+    return remember(level, isDark, base, fill, tone, lens) {
+        resolveGlassStyle(level, isDark, base, fill, tone, lens)
+    }
 }
 
 /** 当前档位下的采样模糊半径（px），在 draw 阶段读。 */
@@ -194,7 +203,9 @@ fun Modifier.softGlass(
     val effects: com.haooz.softglass.backdrop.GlassEffectScope.() -> Unit = remember(params) {
         {
             val blurPx = params.blurPx()
-            if (blurPx > 0f) blur(blurPx)
+            // 镜像贴边 + 不留模糊内边距：与 nexioui / hyper 的写法一致，边缘不退化成一圈硬边
+            if (blurPx > 0f) blur(blurPx, TileMode.Mirror)
+            padding = 0f
             val w = size.width
             val h = size.height
             if (params.shaderEnabled && w > 0f && h > 0f) {

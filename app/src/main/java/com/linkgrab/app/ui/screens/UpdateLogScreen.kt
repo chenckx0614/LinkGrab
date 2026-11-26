@@ -24,6 +24,12 @@ data class UpdateLogItem(val version: String, val date: String, val changes: Lis
 
 /** 最近几个版本，进页面就能看到。每条尽量一句话说清，改动少的版本统一写「修复已知问题」。 */
 val recentLogs = listOf(
+    UpdateLogItem("3.4.12", "2026-11-26", listOf(
+        "底栏换成新的悬浮胶囊",
+        "底栏滑块支持拖动切换，快甩可以直接翻页",
+        "修复外观里切换材质效果没有反应",
+        "外观和引导页不再提供底栏样式",
+    )),
     UpdateLogItem("3.4.11", "2026-11-26", listOf(
         "外观设置新增材质效果",
         "材质可选柔光玻璃、液态玻璃、清透磨砂和无材质",

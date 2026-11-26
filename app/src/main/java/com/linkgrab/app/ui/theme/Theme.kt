@@ -12,6 +12,9 @@ import androidx.compose.material3.LocalContentColor
 import com.haooz.softglass.GlassMaterialLevel
 import com.haooz.softglass.GlassPreset
 import com.haooz.softglass.SoftGlassTheme
+import com.haooz.nexioui.material.NexioMaterial
+import com.haooz.nexioui.material.NexioMaterialLevel
+import com.haooz.nexioui.theme.NexioTheme
 import com.linkgrab.app.ui.designsystem.linkGrabUiColors
 import androidx.core.view.WindowCompat
 
@@ -47,6 +50,16 @@ fun LinkGrabTheme(
     }
 
     val colorScheme = linkGrabUiColors(isDark)
+    // 搬入的 nexioui 控件（底栏）从它自己的全局入口读主题与材质档位，这里同步一次
+    val resolvedLevel = material ?: GlassMaterialLevel.SOFT
+    SideEffect {
+        NexioMaterial.level = when (resolvedLevel) {
+            GlassMaterialLevel.SOFT -> NexioMaterialLevel.Soft
+            GlassMaterialLevel.LIQUID -> NexioMaterialLevel.Liquid
+            GlassMaterialLevel.FROSTED -> NexioMaterialLevel.Frosted
+            GlassMaterialLevel.NONE -> NexioMaterialLevel.None
+        }
+    }
 
     CompositionLocalProvider(
         LocalColorMode provides colorMode,
@@ -58,11 +71,12 @@ fun LinkGrabTheme(
             // LinkGrab 没有壁纸层：hasWallpaper 如实传 false，库里按「采样到什么就是什么」处理。
             SoftGlassTheme(
                 preset = GlassPreset.Default,
-                level = material ?: GlassMaterialLevel.SOFT,
+                level = resolvedLevel,
                 isDark = isDark,
                 hasWallpaper = false,
-                content = content,
-            )
+            ) {
+                NexioTheme(isDark = isDark, content = content)
+            }
         }
     }
 }

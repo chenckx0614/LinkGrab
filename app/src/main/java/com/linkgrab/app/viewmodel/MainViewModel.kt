@@ -79,9 +79,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val liveUpdatesEnabled: StateFlow<Boolean> = _liveUpdatesEnabled.asStateFlow()
 
 
-    private val _bottomBarStyle = MutableStateFlow(0)
-    val bottomBarStyle: StateFlow<Int> = _bottomBarStyle.asStateFlow()
-
     private val _autoCheckUpdate = MutableStateFlow(true)
     val autoCheckUpdate: StateFlow<Boolean> = _autoCheckUpdate.asStateFlow()
 
@@ -232,9 +229,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             settingsRepository.liveUpdatesEnabled.collect { _liveUpdatesEnabled.value = it }
         }
         viewModelScope.launch {
-            settingsRepository.bottomBarStyle.collect { _bottomBarStyle.value = it }
-        }
-        viewModelScope.launch {
             settingsRepository.autoCheckUpdate.collect { _autoCheckUpdate.value = it }
         }
         viewModelScope.launch {
@@ -295,10 +289,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMaterial(level: GlassMaterialLevel) {
         viewModelScope.launch { settingsRepository.setMaterial(level) }
-    }
-
-    fun setBottomBarStyle(style: Int) {
-        viewModelScope.launch { settingsRepository.setBottomBarStyle(style) }
     }
 
     fun setAutoCheckUpdate(enabled: Boolean) {
