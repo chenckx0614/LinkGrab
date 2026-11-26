@@ -1,5 +1,6 @@
 package com.linkgrab.app.viewmodel
 
+import com.haooz.softglass.GlassMaterialLevel
 import android.app.Application
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -67,8 +68,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _colorMode = MutableStateFlow(0)
     val colorMode: StateFlow<Int> = _colorMode.asStateFlow()
-    private val _visualStyle = MutableStateFlow(0)
-    val visualStyle: StateFlow<Int> = _visualStyle.asStateFlow()
+    /** 玻璃材质档；设置读出来之前是 null，主题先按柔光档画。 */
+    private val _material = MutableStateFlow<GlassMaterialLevel?>(null)
+    val material: StateFlow<GlassMaterialLevel?> = _material.asStateFlow()
 
     private val _downloadState = MutableStateFlow<DownloadState>(DownloadState.Idle)
     val downloadState: StateFlow<DownloadState> = _downloadState.asStateFlow()
@@ -224,7 +226,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             settingsRepository.colorMode.collect { _colorMode.value = it }
         }
         viewModelScope.launch {
-            settingsRepository.visualStyle.collect { _visualStyle.value = it }
+            settingsRepository.material.collect { _material.value = it }
         }
         viewModelScope.launch {
             settingsRepository.liveUpdatesEnabled.collect { _liveUpdatesEnabled.value = it }
@@ -265,7 +267,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             settingsRepository.guideNeeded.collect {
                 // 主题先落到 UI，再撤掉启动遮挡，避免重启时闪一帧默认类 iOS。
-                _visualStyle.value = settingsRepository.visualStyle.first()
+                _material.value = settingsRepository.material.first()
                 _colorMode.value = settingsRepository.colorMode.first()
                 // 只在第一次安装（本地无任何记录）时展示欢迎页
                 _guideShown.value = !it
@@ -291,8 +293,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepository.setColorMode(mode) }
     }
 
-    fun setVisualStyle(style: Int) {
-        viewModelScope.launch { settingsRepository.setVisualStyle(style) }
+    fun setMaterial(level: GlassMaterialLevel) {
+        viewModelScope.launch { settingsRepository.setMaterial(level) }
     }
 
     fun setBottomBarStyle(style: Int) {

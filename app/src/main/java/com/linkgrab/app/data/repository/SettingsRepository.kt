@@ -1,6 +1,7 @@
 package com.linkgrab.app.data.repository
 
 import android.content.Context
+import com.haooz.softglass.GlassMaterialLevel
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -16,7 +17,7 @@ class SettingsRepository(private val context: Context) {
 
     companion object {
         private val COLOR_MODE_KEY = intPreferencesKey("color_mode")
-        private val VISUAL_STYLE_KEY = intPreferencesKey("visual_style")
+        private val MATERIAL_KEY = intPreferencesKey("material")
         private val LIVE_UPDATES_KEY = intPreferencesKey("live_updates")
         private val GUIDE_SHOWN_KEY = intPreferencesKey("guide_shown")
         private val BOTTOM_BAR_STYLE_KEY = intPreferencesKey("bottom_bar_style")
@@ -37,8 +38,9 @@ class SettingsRepository(private val context: Context) {
         preferences[COLOR_MODE_KEY] ?: 0
     }
 
-    val visualStyle: Flow<Int> = context.dataStore.data.map { preferences ->
-        if ((preferences[VISUAL_STYLE_KEY] ?: 0) in 1..2) 1 else 0
+    /** 玻璃材质档，默认柔光。旧的主题键（visual_style）不再读取：两套界面已并成一套。 */
+    val material: Flow<GlassMaterialLevel> = context.dataStore.data.map { preferences ->
+        storedToMaterial(preferences[MATERIAL_KEY] ?: 0)
     }
 
     val liveUpdatesEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
@@ -95,9 +97,9 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    suspend fun setVisualStyle(style: Int) {
+    suspend fun setMaterial(level: GlassMaterialLevel) {
         context.dataStore.edit { preferences ->
-            preferences[VISUAL_STYLE_KEY] = if (style in 1..2) 1 else 0
+            preferences[MATERIAL_KEY] = materialToStored(level)
         }
     }
 
@@ -198,4 +200,19 @@ class SettingsRepository(private val context: Context) {
             if (treeUri.isNullOrBlank()) preferences.remove(SAVE_TREE_KEY) else preferences[SAVE_TREE_KEY] = treeUri
         }
     }
+}
+
+/** 存储值 → 档位。显式映射，枚举顺序变了也不会串档；未知值回落到柔光。 */
+private fun storedToMaterial(value: Int): GlassMaterialLevel = when (value) {
+    1 -> GlassMaterialLevel.LIQUID
+    2 -> GlassMaterialLevel.FROSTED
+    3 -> GlassMaterialLevel.NONE
+    else -> GlassMaterialLevel.SOFT
+}
+
+private fun materialToStored(level: GlassMaterialLevel): Int = when (level) {
+    GlassMaterialLevel.LIQUID -> 1
+    GlassMaterialLevel.FROSTED -> 2
+    GlassMaterialLevel.NONE -> 3
+    GlassMaterialLevel.SOFT -> 0
 }

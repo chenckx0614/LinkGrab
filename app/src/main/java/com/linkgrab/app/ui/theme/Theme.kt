@@ -7,21 +7,29 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.graphics.Color
-import androidx.core.view.WindowCompat
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import com.linkgrab.app.ui.designsystem.LocalUnifiedUi
+import com.haooz.softglass.GlassMaterialLevel
+import com.haooz.softglass.GlassPreset
+import com.haooz.softglass.SoftGlassTheme
 import com.linkgrab.app.ui.designsystem.linkGrabUiColors
+import androidx.core.view.WindowCompat
 
 val LocalColorMode = compositionLocalOf { 0 }
 
+/**
+ * 应用主题。
+ *
+ * 界面只有一套（柔光玻璃那套布局与配色），[material] 只决定悬浮层用什么材质：
+ * 柔光 / 液态 / 清透磨砂 / 无材质。档位经库的 [SoftGlassTheme] 下发，
+ * 所有玻璃件读同一个 CompositionLocal，切档不用重启。
+ *
+ * [material] 为 null 表示设置还没读出来（启动首帧），先按柔光档画，读完再切。
+ */
 @Composable
 fun LinkGrabTheme(
     colorMode: Int = 0,
-    visualStyle: Int = 0,
+    material: GlassMaterialLevel? = null,
     content: @Composable () -> Unit,
 ) {
     val view = LocalView.current
@@ -38,53 +46,23 @@ fun LinkGrabTheme(
         }
     }
 
-    val softGlass = visualStyle == 1 || visualStyle == 2
-    val colorScheme = if (softGlass) {
-        linkGrabUiColors(isDark)
-    } else if (isDark) {
-        darkColorScheme(
-            primary = IOSBlueDark,
-            onPrimary = Color.White,
-            primaryContainer = IOSBlueDark.copy(alpha = 0.28f),
-            onPrimaryContainer = IOSBlueDark,
-            secondary = IOSTeal,
-            onSecondary = Color.Black,
-            background = IOSBackgroundDark,
-            onBackground = IOSLabelDark,
-            surface = IOSGroupedBackgroundDark,
-            onSurface = IOSLabelDark,
-            surfaceVariant = IOSSecondaryBackgroundDark,
-            onSurfaceVariant = IOSSecondaryLabelDark,
-            outline = IOSSeparatorDark,
-        )
-    } else {
-        lightColorScheme(
-            primary = IOSBlue,
-            onPrimary = Color.White,
-            primaryContainer = IOSBlue.copy(alpha = 0.14f),
-            onPrimaryContainer = IOSBlue,
-            secondary = IOSTeal,
-            onSecondary = Color.White,
-            background = IOSBackgroundLight,
-            onBackground = IOSLabelLight,
-            surface = IOSGroupedBackgroundLight,
-            onSurface = IOSLabelLight,
-            surfaceVariant = IOSSecondaryBackgroundLight,
-            onSurfaceVariant = IOSSecondaryLabelLight,
-            outline = IOSSeparatorLight,
-        )
-    }
+    val colorScheme = linkGrabUiColors(isDark)
 
     CompositionLocalProvider(
         LocalColorMode provides colorMode,
-        LocalUnifiedUi provides softGlass,
+        LocalContentColor provides colorScheme.onBackground,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
         ) {
-            if (softGlass) {
-                CompositionLocalProvider(LocalContentColor provides colorScheme.onBackground, content = content)
-            } else content()
+            // LinkGrab 没有壁纸层：hasWallpaper 如实传 false，库里按「采样到什么就是什么」处理。
+            SoftGlassTheme(
+                preset = GlassPreset.Default,
+                level = material ?: GlassMaterialLevel.SOFT,
+                isDark = isDark,
+                hasWallpaper = false,
+                content = content,
+            )
         }
     }
 }

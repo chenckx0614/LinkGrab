@@ -7,7 +7,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.draw.blur
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
@@ -39,7 +38,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import com.linkgrab.app.ui.designsystem.LinkGrabUi
-import com.linkgrab.app.ui.designsystem.SoftGlassBlur
 import com.linkgrab.app.ui.designsystem.softGlassDockInset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -61,7 +59,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
@@ -84,20 +81,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
+import com.linkgrab.app.ui.glass.GlassBlurBand
+import com.linkgrab.app.ui.glass.glassRecordingActive
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.DisposableEffect
 import androidx.navigation.NavController
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.shadow.InnerShadow
-import com.kyant.backdrop.shadow.Shadow
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -136,14 +130,13 @@ import com.linkgrab.app.ui.screens.GameUrl
 import com.linkgrab.app.ui.screens.ToolWebScreen
 import com.linkgrab.app.ui.screens.UpdateLogScreen
 import com.linkgrab.app.ui.screens.UpdateSettingsScreen
-import com.linkgrab.app.ui.liquid.HarmonyOS7BottomTabs
-import com.linkgrab.app.ui.liquid.HarmonyOS7TabItem
-import com.linkgrab.app.ui.liquid.IOS26UpdateDialog
-import com.linkgrab.app.ui.liquid.Md3BottomTabs
-import com.linkgrab.app.ui.liquid.Md3TabItem
-import com.linkgrab.app.ui.liquid.NexioBottomTabs
-import com.linkgrab.app.ui.liquid.NexioBottomTab
-import com.linkgrab.app.ui.designsystem.LocalUnifiedUi
+import com.linkgrab.app.ui.glass.HarmonyOS7BottomTabs
+import com.linkgrab.app.ui.glass.HarmonyOS7TabItem
+import com.linkgrab.app.ui.glass.IOS26UpdateDialog
+import com.linkgrab.app.ui.glass.Md3BottomTabs
+import com.linkgrab.app.ui.glass.Md3TabItem
+import com.linkgrab.app.ui.glass.NexioBottomTabs
+import com.linkgrab.app.ui.glass.NexioBottomTab
 import com.linkgrab.app.ui.screens.VideoToAudioScreen
 import com.linkgrab.app.ui.theme.iosBackground
 import com.linkgrab.app.ui.theme.iosBlue
@@ -183,13 +176,6 @@ sealed class Screen(val route: String, val title: String) {
 
 // MARK: - Page transitions (iOS 26 push / pop)
 
-/**
- * 转场窗口时长标记：v2.5.23 引入——转场期间摘掉全屏 layerBackdrop 录制，
- * 结束后恢复。
- */
-private const val PushMs = 440
-private const val PopMs = 400
-
 /** iOS system deceleration curve — fast start, long smooth tail. */
 private val iosEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
@@ -219,10 +205,6 @@ private val LocalMyRoute = staticCompositionLocalOf<String?> { null }
  */
 private val currentRouteState = mutableStateOf<String?>(null)
 
-/** 被覆盖页的模糊半径上限与暗化强度。 */
-private val CoverBlurRadius = 18.dp
-private const val CoverDimAlpha = 0.28f
-
 /** 文叔叔：免登录大文件传输。 */
 const val WenshushuUrl = "https://www.wenshushu.cn/"
 
@@ -237,42 +219,13 @@ private val guideFinishEnter: EnterTransition =
         scaleIn(initialScale = 0.96f, animationSpec = tween(340, easing = iosEasing))
 
 /**
- * push / pop 转场（iOS 覆盖式，v2.5.36 重构、v2.5.37 加推进感）：
- * - push：新页从右滑入盖住旧页；旧页被推着左移约 1/3 屏宽，同时由
- *   [IOSPageSurface] 套上模糊遮罩（blur + 暗化随滑入同步加深）——
- *   位移给「推进」的层次感，模糊给「退后」的纵深感。
- * - pop：上层页带着模糊滑出右侧，下层页从让位处滑回原位、模糊同步恢复清晰。
+ * 二级页转场（覆盖式）：
+ * - push：新页从右滑入盖住旧页；旧页被推着左移 24% 屏宽，同时套上暗化遮罩
+ *   （见 [IOSPageSurface]）——位移给「推进」的层次感。
+ * - pop：上层页滑出右侧，下层页从让位处滑回原位、遮罩同步恢复。
  *
- * 模糊走 GPU RenderEffect（Modifier.blur，minSdk 31），半径动画只更新
- * 参数，代价可控；位移是布局层转场，转场窗口内采样层已摘除（见
- * transitioning），WebView 已延迟挂载（GameScreen），掉帧源已隔离。
+ * 转场窗口内底栏的采样层已摘除（见 transitioning），WebView 已延迟挂载（GameScreen）。
  */
-private val pushEnter: EnterTransition = slideInHorizontally(
-    animationSpec = tween(PushMs, easing = iosEasing),
-    initialOffsetX = { it },
-)
-
-private val popExit: ExitTransition = slideOutHorizontally(
-    animationSpec = tween(PopMs, easing = iosEasing),
-    targetOffsetX = { it },
-)
-
-/**
- * 底层页的「推进感」：push 时旧页被推着左移约 1/3 屏宽（iOS 系统转场的
- * 层次语言——上层盖上来、下层让位退后），pop 时再从让位处滑回原位。
- * 位移与 [IOSPageSurface] 的模糊遮罩叠加：边推边糊，层次感才成立。
- */
-private const val ParallaxFraction = 0.3f
-
-private val pushExit: ExitTransition = slideOutHorizontally(
-    animationSpec = tween(PushMs, easing = iosEasing),
-    targetOffsetX = { -(it * 3 / 10) },
-)
-
-private val popEnter: EnterTransition = slideInHorizontally(
-    animationSpec = tween(PopMs, easing = iosEasing),
-    initialOffsetX = { -(it * 3 / 10) },
-)
 
 /** Nexio 式次级页：新页覆盖、下层让位 24%，返回更快。 */
 private val hyperPushEnter: EnterTransition = slideInHorizontally(
@@ -317,7 +270,6 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.isFromGuide(): Boo
  */
 @Composable
 private fun IOSPageSurface(content: @Composable () -> Unit) {
-    val hyper = LocalUnifiedUi.current
     val myRoute = LocalMyRoute.current
     if (myRoute in WebViewHostRoutes) {
         // WebView 是 Chromium 自己的合成表面（functor），外面再包 RenderEffect
@@ -334,8 +286,8 @@ private fun IOSPageSurface(content: @Composable () -> Unit) {
     LaunchedEffect(target) {
         lastTarget = target
         if (cover.value != target) {
-            val duration = if (!hyper) PushMs else if (target == 1f) 600 else 320
-            val easing = if (!hyper) iosEasing else if (target == 1f) hyperEnterEasing else hyperExitEasing
+            val duration = if (target == 1f) 600 else 320
+            val easing = if (target == 1f) hyperEnterEasing else hyperExitEasing
             cover.animateTo(target, tween(duration, easing = easing))
         }
     }
@@ -344,18 +296,11 @@ private fun IOSPageSurface(content: @Composable () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .shadow(
-                elevation = if (hyper) 8.dp else 16.dp,
-                shape = RectangleShape,
-                clip = false,
-            )
-            .blur(if (hyper) 0.dp else CoverBlurRadius * coverValue)
-            .then(if (hyper) Modifier.drawWithContent {
+            .shadow(elevation = 8.dp, shape = RectangleShape, clip = false)
+            .drawWithContent {
                 drawContent()
                 if (coverValue > 0.001f) drawRect(Color.Black.copy(alpha = 0.42f * coverValue))
-            } else Modifier.drawBehind {
-                if (coverValue > 0.001f) drawRect(Color.Black.copy(alpha = CoverDimAlpha * coverValue))
-            })
+            }
     ) {
         content()
     }
@@ -367,16 +312,13 @@ private fun IOSPageSurface(content: @Composable () -> Unit) {
  */
 private fun NavGraphBuilder.iosPage(
     route: String,
-    hyper: () -> Boolean,
     content: @Composable () -> Unit,
 ) = composable(
     route = route,
-    // iOS 覆盖式：新页从右滑入（push）/ 旧页带模糊滑出（pop），
-    // 底层页被推着左移让位（30% 视差）+ 渐糊，层次感由位移与模糊叠加。
-    enterTransition = { if (isFromGuide()) guideFinishEnter else if (hyper()) hyperPushEnter else pushEnter },
-    exitTransition = { if (targetState.destination.route == Screen.Guide.route) ExitTransition.None else if (hyper()) hyperPushExit else pushExit },
-    popEnterTransition = { if (isFromGuide()) guideFinishEnter else if (hyper()) hyperPopEnter else popEnter },
-    popExitTransition = { if (targetState.destination.route == Screen.Guide.route) ExitTransition.None else if (hyper()) hyperPopExit else popExit },
+    enterTransition = { if (isFromGuide()) guideFinishEnter else hyperPushEnter },
+    exitTransition = { if (targetState.destination.route == Screen.Guide.route) ExitTransition.None else hyperPushExit },
+    popEnterTransition = { if (isFromGuide()) guideFinishEnter else hyperPopEnter },
+    popExitTransition = { if (targetState.destination.route == Screen.Guide.route) ExitTransition.None else hyperPopExit },
 ) {
     CompositionLocalProvider(LocalMyRoute provides route) {
         IOSPageSurface { content() }
@@ -494,21 +436,18 @@ fun AppNavigation(
     }
 
     val onMainTabs = currentDestination?.route == Screen.MainTabs.route
-    val visualStyle by viewModel.visualStyle.collectAsState()
-    val hyperStyle = visualStyle != 0
-    val hyperStyleProvider = remember(viewModel) { { viewModel.visualStyle.value != 0 } }
 
     // 底栏退场/回归（v2.5.38）：barCover 0(就位)→1(退场)。与页面转场同一
     // 时点（导航提交）开始、同曲线同时长——push 时跟着底层页被推走渐隐，
     // pop 时从让位处滑回。退场动画完成后才摘除组合，告别"突然消失"。
     var barMounted by remember { mutableStateOf(onMainTabs) }
     val barCover = remember { Animatable(0f) }
-    LaunchedEffect(onMainTabs, hyperStyle) {
+    LaunchedEffect(onMainTabs) {
         if (onMainTabs) {
             barMounted = true
-            barCover.animateTo(0f, tween(if (hyperStyle) 320 else PopMs, easing = if (hyperStyle) hyperExitEasing else iosEasing))
+            barCover.animateTo(0f, tween(320, easing = hyperExitEasing))
         } else if (barMounted) {
-            barCover.animateTo(1f, tween(if (hyperStyle) 600 else PushMs, easing = if (hyperStyle) hyperEnterEasing else iosEasing))
+            barCover.animateTo(1f, tween(600, easing = hyperEnterEasing))
             barMounted = false
         }
     }
@@ -556,10 +495,12 @@ fun AppNavigation(
     var toolWebUrl by remember { mutableStateOf<String?>(null) }
     // 网盘直链等需要桌面版网页登录的站点：按入口切换 UA
     var toolWebDesktop by remember { mutableStateOf(false) }
-    val liquidBackdrop = rememberLayerBackdrop {
-        drawRect(Color.White.copy(alpha = 0.08f))
-        drawContent()
+    val navOnDraw: ContentDrawScope.() -> Unit = remember {
+        { drawRect(Color.White.copy(alpha = 0.08f)); drawContent() }
     }
+    val liquidBackdrop = rememberLayerBackdrop(onDraw = navOnDraw)
+    // 无材质档没有东西可采样，底栏的采样层一律不挂
+    val glassOn = glassRecordingActive()
 
     // 转场期间暂停录制底栏的采样层。
     // 整个 NavHost 都被录进 liquidBackdrop（底栏玻璃要采样它做模糊），而转场时
@@ -579,7 +520,7 @@ fun AppNavigation(
     LaunchedEffect(transitioning) {
         if (transitioning) {
             // 取最长的转场时长兜底，宁可多录一帧也别在动画中途反复开关
-            delay((if (hyperStyle) 600L else PushMs.toLong()) + 40)
+            delay(640)
             transitioning = false
         }
     }
@@ -613,7 +554,8 @@ fun AppNavigation(
             // 被录进 GraphicsLayer 后只拿得到一部分帧 —— 页面会出现大片
             // 灰块/白块、图片和列表缺一半（同一页面用系统浏览器打开是完整的）。
             // 所以非主标签页一律不进采样层，WebView 页面从此不再被录制。
-            val recordNavBackdrop = !transitioning && onMainTabs
+            // MD3 底栏是实底容器，用不到采样层
+            val recordNavBackdrop = glassOn && !transitioning && onMainTabs && bottomBarStyle != 3
             NavHost(
                 navController = navController,
                 startDestination = Screen.MainTabs.route,
@@ -644,7 +586,7 @@ fun AppNavigation(
 
             // 三个主标签页共用一个 pager 宿主：随手势 1:1 滑动 + 弹簧吸附；
             // 打开 / 离开详情页仍走 iOS 视差 push/pop（见 iosPage）。
-            iosPage(Screen.MainTabs.route, hyperStyleProvider) {
+            iosPage(Screen.MainTabs.route) {
                 Box(Modifier.fillMaxSize()) {
                 MainTabs(
                     viewModel = viewModel,
@@ -698,12 +640,13 @@ fun AppNavigation(
                 val dockInset = softGlassDockInset()
                 val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
                 val dockHidden by animateFloatAsState(
-                    targetValue = if (hyperStyle && keyboardVisible) 1f else 0f,
+                    targetValue = if (keyboardVisible) 1f else 0f,
                     animationSpec = spring(dampingRatio = 1f, stiffness = 580f, visibilityThreshold = 0.001f),
                     label = "Soft glass dock visibility",
                 )
-                if (hyperStyle && bottomBarStyle != 3 && recordNavBackdrop && dockHidden < 0.999f) {
-                    SoftGlassBlur(
+                // 底栏脚下那条渐隐模糊带；无材质档由它自己退成纯色渐变
+                if (bottomBarStyle != 3 && !transitioning && onMainTabs && dockHidden < 0.999f) {
+                    GlassBlurBand(
                         backdrop = liquidBackdrop,
                         height = LinkGrabUi.DockHeight + dockInset + 32.dp,
                         tint = iosBackground(),
@@ -773,8 +716,7 @@ fun AppNavigation(
                     pagerScope.launch { mainPagerState.animateMainTabTo(index) }
                 }
                 val bottomModifier = Modifier.padding(horizontal = 16.dp).then(
-                    if (hyperStyle) Modifier.padding(bottom = dockInset)
-                    else Modifier.padding(bottom = 12.dp).navigationBarsPadding(),
+                    Modifier.padding(bottom = dockInset),
                 )
 
                 when (bottomBarStyle) {
@@ -857,59 +799,59 @@ fun AppNavigation(
 
             }
             // Detail pages — transitions come from the shared specs above.
-            iosPage(Screen.Result.route, hyperStyleProvider) {
+            iosPage(Screen.Result.route) {
                 ResultScreen(
                     viewModel = viewModel,
                     onBack = { navController.popBackStack() },
                 )
             }
-            iosPage(Screen.UpdateLog.route, hyperStyleProvider) {
+            iosPage(Screen.UpdateLog.route) {
                 UpdateLogScreen(
                     onBack = { navController.popBackStack() },
                 )
             }
-            iosPage(Screen.UpdateSettings.route, hyperStyleProvider) {
+            iosPage(Screen.UpdateSettings.route) {
                 UpdateSettingsScreen(
                     viewModel = viewModel,
                     onBack = { navController.popBackStack() },
                 )
             }
-            iosPage(Screen.BottomBarStyle.route, hyperStyleProvider) {
+            iosPage(Screen.BottomBarStyle.route) {
                 BottomBarStyleScreen(
                     viewModel = viewModel,
                     onBack = { navController.popBackStack() },
                 )
             }
-            iosPage(Screen.Downloads.route, hyperStyleProvider) {
+            iosPage(Screen.Downloads.route) {
                 DownloadsScreen(
                     viewModel = viewModel,
                     onBack = { navController.popBackStack() },
                 )
             }
-            iosPage(Screen.BatchResult.route, hyperStyleProvider) {
+            iosPage(Screen.BatchResult.route) {
                 BatchResultScreen(
                     viewModel = viewModel,
                     onBack = { navController.popBackStack() },
                 )
             }
-            iosPage(Screen.About.route, hyperStyleProvider) {
+            iosPage(Screen.About.route) {
                 AboutScreen(
                     onBack = { navController.popBackStack() },
                     onNavigateToUpdateLog = { navController.navigate(Screen.UpdateLog.route) },
                     onNavigateToDonate = { navController.navigate(Screen.Donate.route) },
                 )
             }
-            iosPage(Screen.Donate.route, hyperStyleProvider) {
+            iosPage(Screen.Donate.route) {
                 DonateScreen(
                     onBack = { navController.popBackStack() },
                 )
             }
-            iosPage(Screen.Game.route, hyperStyleProvider) {
+            iosPage(Screen.Game.route) {
                 GameScreen(
                     onBack = { navController.popBackStack() },
                 )
             }
-            iosPage(Screen.FileTransfer.route, hyperStyleProvider) {
+            iosPage(Screen.FileTransfer.route) {
                 FileTransferScreen(
                     onBack = { navController.popBackStack() },
                     onOpenUrl = { url ->
@@ -930,7 +872,7 @@ fun AppNavigation(
                     },
                 )
             }
-            iosPage(Screen.ToolWeb.route, hyperStyleProvider) {
+            iosPage(Screen.ToolWeb.route) {
                 ToolWebScreen(
                     url = toolWebUrl ?: WenshushuUrl,
                     // 用户反馈文叔叔用手机页面更正常，不再强制桌面版 UA；网盘登录走桌面版
@@ -938,16 +880,16 @@ fun AppNavigation(
                     onBack = { navController.popBackStack() },
                 )
             }
-            iosPage(Screen.VideoToAudio.route, hyperStyleProvider) {
+            iosPage(Screen.VideoToAudio.route) {
                 VideoToAudioScreen(onBack = { navController.popBackStack() })
             }
-            iosPage(Screen.ImageConvert.route, hyperStyleProvider) {
+            iosPage(Screen.ImageConvert.route) {
                 ImageConvertScreen(onBack = { navController.popBackStack() })
             }
-            iosPage(Screen.Music.route, hyperStyleProvider) {
+            iosPage(Screen.Music.route) {
                 MusicScreen(onBack = { navController.popBackStack() })
             }
-            iosPage(Screen.PanDirect.route, hyperStyleProvider) {
+            iosPage(Screen.PanDirect.route) {
                 PanDirectScreen(
                     onBack = { navController.popBackStack() },
                     onOpenLogin = { homeUrl ->
@@ -958,7 +900,7 @@ fun AppNavigation(
                     },
                 )
             }
-            iosPage(Screen.History.route, hyperStyleProvider) {
+            iosPage(Screen.History.route) {
                 HistoryScreen(
                     viewModel = viewModel,
                     onBack = { navController.popBackStack() },

@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: MainViewModel = viewModel()
             val colorMode by viewModel.colorMode.collectAsState()
-            val visualStyle by viewModel.visualStyle.collectAsState()
+            val material by viewModel.material.collectAsState()
             val shareText by pendingShareText
             val route by pendingRoute
 
@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LinkGrabTheme(colorMode = colorMode, visualStyle = visualStyle) {
+            LinkGrabTheme(colorMode = colorMode, material = material) {
                 AppNavigation(
                     viewModel = viewModel,
                     initialShareText = shareText,

@@ -16,8 +16,8 @@ android {
         applicationId = "com.linkgrab.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 403
-        versionName = "3.4.10"
+        versionCode = 404
+        versionName = "3.4.11"
     }
 
     // 永久签名：密钥在 app/linkgrab-sign.jks（已 gitignore），密码在 local.properties
@@ -100,15 +100,22 @@ dependencies {
 
     // Compose BOM
     implementation(platform(libs.androidx.compose.bom))
+    // 项目实际跑的 Compose 一直是 1.11.1：此前由 kyant backdrop 2.0.0 传递带进来，
+    // BOM 2025.06.00 名义上是 1.8.2。玻璃库改成源码内置后 kyant 被移除，
+    // 必须显式钉住同一版本，否则整套 Compose 会悄悄退回 1.8.2。
+    // material3 不在钉住范围内：它一直是 BOM 的 1.3.2，保持不变。
+    constraints {
+        implementation("androidx.compose.ui:ui:1.11.1")
+        implementation("androidx.compose.ui:ui-graphics:1.11.1")
+        implementation("androidx.compose.foundation:foundation:1.11.1")
+        implementation("androidx.compose.animation:1.11.1")
+        implementation("androidx.compose.runtime:runtime:1.11.1")
+    }
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("io.github.kyant0:backdrop:2.0.0")
-    implementation("io.github.kyant0:shapes:1.2.0")
-    // Capsule = shapes 的升级版：G2 连续曲率可调、支持同心圆角，性能更好
-    implementation("io.github.kyant0:capsule:2.1.3")
 
     // Cronet = Chromium 网络栈（TLS 指纹与真实 Chrome 一致）。
     // 小红书 Shield 会按 TLS 指纹拦截普通 HTTP 客户端，高星项目

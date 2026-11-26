@@ -14,8 +14,12 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.positionInRoot
-import com.linkgrab.app.ui.designsystem.LocalUnifiedUi
-import com.linkgrab.app.ui.designsystem.SoftGlassBlur
+import com.linkgrab.app.ui.glass.GlassBlurBand
+import com.linkgrab.app.ui.glass.LinkGrabGlass
+import com.linkgrab.app.ui.glass.GlassSize
+import com.linkgrab.app.ui.glass.rememberGlassBlurPx
+import com.linkgrab.app.ui.glass.rememberGlassStyle
+import com.linkgrab.app.ui.glass.softGlass
 import com.linkgrab.app.ui.designsystem.softGlassDockInset
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.activity.compose.BackHandler
@@ -133,18 +137,18 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
+import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
+import com.haooz.softglass.glass.TokenTone
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.linkgrab.app.R
 import com.linkgrab.app.data.model.MediaResult
 import com.linkgrab.app.data.model.MediaType
-import com.linkgrab.app.ui.liquid.LiquidGlassBackButton
-import com.linkgrab.app.ui.liquid.LiquidGlassDropdownMenu
-import com.linkgrab.app.ui.liquid.LiquidGlassDropdownMenuItem
-import com.linkgrab.app.ui.liquid.LiquidGlassDropdownShadowPadding
+import com.linkgrab.app.ui.glass.LiquidGlassBackButton
+import com.linkgrab.app.ui.glass.LiquidGlassDropdownMenu
+import com.linkgrab.app.ui.glass.LiquidGlassDropdownMenuItem
+import com.linkgrab.app.ui.glass.LiquidGlassDropdownShadowPadding
 import com.linkgrab.app.ui.theme.IOS26BlurHeader
 import com.linkgrab.app.ui.theme.IOS26Button
 import com.linkgrab.app.ui.theme.pageHeaderHeight
@@ -1056,7 +1060,7 @@ private fun ResultBottomBar(
     downloadState: DownloadState,
     onCopy: (String) -> Unit,
     onDownloadAll: (List<Int>) -> Unit,
-    backdrop: Backdrop? = null,
+    backdrop: GlassBackdrop? = null,
     selectedQualityLabel: String? = null,
     alreadyDownloaded: Boolean = false,
     justSaved: Boolean = false,
@@ -1102,34 +1106,20 @@ private fun ResultBottomBar(
         }
     }
 
-    // 毛玻璃底栏：有页面 backdrop 时取样真实模糊（内容透过来），否则退回
-    // 半透明实色。注意 v2.0.7 的教训：drawBackdrop 的默认 highlight/shadow
-    // 必须显式关掉，否则全宽矩形会在底边画出一条描边「线」。
-    val barTint = iosBackground().copy(alpha = 0.70f)
-    val barSolid = iosBackground().copy(alpha = 0.92f)
-    val softGlass = LocalUnifiedUi.current
-    val softInset = softGlassDockInset()
+    // 底栏材质：一条从下往上升起的渐隐模糊带（见 GlassBlurBand），按钮浮在它上面。
+    // 有采样层才有模糊；没有（无材质档）时它是同形的纯色渐变。
     val background = iosBackground()
+    val softInset = softGlassDockInset()
     var barHeightPx by remember { mutableIntStateOf(0) }
     val blurHeight = with(LocalDensity.current) { barHeightPx.toDp() } + 32.dp
-    val baseModifier = if (backdrop != null) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { androidx.compose.ui.graphics.RectangleShape },
-            effects = { blur(18.dp.toPx()) },
-            highlight = { null },
-            shadow = { null },
-            onDrawSurface = { drawRect(barTint) },
-        )
-    } else {
-        Modifier.background(barSolid)
-    }
 
     Box(Modifier.fillMaxWidth().onSizeChanged { barHeightPx = it.height }) {
-    if (softGlass && backdrop != null && barHeightPx > 0) {
+    if (backdrop != null && barHeightPx > 0) {
         Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
-            SoftGlassBlur(
-                backdrop, blurHeight, background,
+            GlassBlurBand(
+                backdrop,
+                blurHeight,
+                background,
                 modifier = Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true),
                 fromBottom = true,
             )
@@ -1138,9 +1128,8 @@ private fun ResultBottomBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (softGlass && backdrop != null) Modifier else baseModifier)
-            .then(if (softGlass) Modifier.padding(bottom = softInset) else Modifier.navigationBarsPadding())
-            .padding(horizontal = if (softGlass) 16.dp else 20.dp, vertical = 12.dp),
+            .padding(bottom = softInset)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             IOS26OutlinedButton(
@@ -1295,7 +1284,6 @@ private fun ImagePreviewOverlay(
     onDownloadLive: (Int) -> Unit,
 ) {
     val context = LocalContext.current
-    val softGlass = LocalUnifiedUi.current
     // 玻璃按钮的采样源：把翻页图片录成 backdrop 层，按钮才能做出
     // 真实的背景模糊 + 折射，而不是画在纯色上的假玻璃
     val previewBackdrop = rememberLayerBackdrop()
@@ -1347,8 +1335,7 @@ private fun ImagePreviewOverlay(
         scope.launch {
             progress.animateTo(
                 0f,
-                if (softGlass) tween(320, easing = Easing { 1f - (1f - it).pow(3) })
-                else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                tween(320, easing = Easing { 1f - (1f - it).pow(3) }),
             )
             previewScaleRegistry.clear()
             onClose()
@@ -1357,8 +1344,7 @@ private fun ImagePreviewOverlay(
     LaunchedEffect(Unit) {
         progress.animateTo(
             1f,
-            if (softGlass) tween(540, easing = Easing { 1f - (1f - it).pow(4.5f) })
-            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            tween(540, easing = Easing { 1f - (1f - it).pow(4.5f) }),
         )
     }
     // 后注册的 BackHandler 优先：预览期间系统返回走带转场的 close()
@@ -1391,8 +1377,7 @@ private fun ImagePreviewOverlay(
             // 半透明着色而非纯黑：背后页面已做实时 blur，透出毛玻璃质感；
             // 转场展开时随 p 同步加深
             .drawBehind {
-                val color = if (softGlass) Color(0xFF1A1A18) else Color.Black
-                drawRect(color.copy(alpha = p.coerceIn(0f, 1f) * if (softGlass) 1f else 0.42f))
+                drawRect(Color(0xFF1A1A18).copy(alpha = p.coerceIn(0f, 1f)))
             },
     ) {
         // ---- hero 转场层：动画期间承载当前图，展开完成后交给 Pager ----
@@ -1415,7 +1400,7 @@ private fun ImagePreviewOverlay(
                     .fillMaxSize()
                     .morphRect(heroRect)
                     .graphicsLayer { if (!hasSource) alpha = p.coerceIn(0f, 1f) }
-                    .clip(RoundedCornerShape(if (softGlass) 12.dp + 10.dp * p else 16.dp * (1f - p)))
+                    .clip(RoundedCornerShape(12.dp + 10.dp * p))
                     .clipToBounds(),
             )
         }
@@ -1544,23 +1529,21 @@ private fun ImagePreviewOverlay(
                 // 底部浮动操作栏：一整块 Liquid Glass 胶囊（真背景模糊），
                 // 操作项在其上做按压「生长」+ 触摸点照亮 —— 对齐 Apple
                 // GlassEffectContainer 内多个 glass 按钮合并成一块玻璃的规范。
-                // shape / effects 两个 lambda 必须 remember 住：drawBackdrop 的
-                // ModifierNodeElement 按**引用**比较它们，每次组合新建 lambda 就会
-                // 判不等 → 节点 update → 重录采样层 + 重跑一次 GPU 模糊。
-                // 在预览页这种高频重组的场景（翻页、缩放）会明显掉帧（Nexio 的做法）。
-                val barShape: RoundedCornerShape = remember { RoundedCornerShape(26.dp) }
-                val barShapeBlock: () -> RoundedCornerShape = remember { { barShape } }
-                val barEffects: com.kyant.backdrop.BackdropEffectScope.() -> Unit =
-                    remember { { blur(10f.dp.toPx()) } }
+                // 盖在图片 / 视频上：深色填充，白色文字在任何底图上都读得出来。
+                val barStyle = rememberGlassStyle(fill = LinkGrabGlass.DarkFill, tone = TokenTone)
+                val barBlurPx = rememberGlassBlurPx(GlassSize.Chrome)
+                val barShape: () -> androidx.compose.ui.graphics.Shape =
+                    remember { { ContinuousRoundedRectangle(26.dp) } }
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 18.dp)
-                        .drawBackdrop(
+                        .softGlass(
                             backdrop = previewBackdrop,
-                            shape = barShapeBlock,
-                            effects = barEffects,
-                            onDrawSurface = { drawRect(Color.White.copy(alpha = 0.10f)) },
+                            shape = barShape,
+                            style = barStyle,
+                            fallback = Color(0xE6141414),
+                            blur = barBlurPx,
                         )
                         .padding(horizontal = 6.dp, vertical = 5.dp),
                 ) {

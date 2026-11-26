@@ -44,8 +44,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
-import com.kyant.capsule.ContinuousRoundedRectangle
-import com.linkgrab.app.ui.designsystem.LocalUnifiedUi
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,7 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalUriHandler
 import com.linkgrab.app.BuildConfig
 import com.linkgrab.app.R
-import com.linkgrab.app.ui.liquid.IOS26GlassDialog
+import com.linkgrab.app.ui.glass.IOS26GlassDialog
 import com.linkgrab.app.ui.theme.IOS26Button
 import com.linkgrab.app.ui.theme.IOS26Canvas
 import com.linkgrab.app.ui.theme.IOS26Divider
@@ -133,13 +132,7 @@ fun AboutScreen(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .size(88.dp)
-                            .clip(
-                                if (LocalUnifiedUi.current) {
-                                    ContinuousRoundedRectangle(20.dp)
-                                } else {
-                                    RoundedCornerShape(22.dp)
-                                }
-                            ),
+                            .clip(ContinuousRoundedRectangle(20.dp)),
                     )
                     Text(
                         "LinkGrab",

@@ -24,6 +24,12 @@ data class UpdateLogItem(val version: String, val date: String, val changes: Lis
 
 /** 最近几个版本，进页面就能看到。每条尽量一句话说清，改动少的版本统一写「修复已知问题」。 */
 val recentLogs = listOf(
+    UpdateLogItem("3.4.11", "2026-11-26", listOf(
+        "外观设置新增材质效果",
+        "材质可选柔光玻璃、液态玻璃、清透磨砂和无材质",
+        "底栏、顶栏和弹窗换用新的玻璃效果",
+        "原来的两套外观合并为一套，默认柔光玻璃",
+    )),
     UpdateLogItem("3.4.10", "2026-11-26", listOf(
         "赞赏页面加上了支持者名单",
         "名单里能看到每个人赞赏了多少",

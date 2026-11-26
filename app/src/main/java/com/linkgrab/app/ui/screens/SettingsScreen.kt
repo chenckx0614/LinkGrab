@@ -1,5 +1,13 @@
 package com.linkgrab.app.ui.screens
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.haooz.softglass.GlassMaterialLevel
+import com.linkgrab.app.ui.glass.GlassSelectItem
+import com.linkgrab.app.ui.glass.GlassSelectMenu
+import com.linkgrab.app.ui.glass.materialEntries
+import com.linkgrab.app.ui.glass.materialLabel
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -80,14 +88,33 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val colorMode by viewModel.colorMode.collectAsState()
-    val visualStyle by viewModel.visualStyle.collectAsState()
+    val material by viewModel.material.collectAsState()
     val liveUpdates by viewModel.liveUpdatesEnabled.collectAsState()
     val bottomBarStyle by viewModel.bottomBarStyle.collectAsState()
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) viewModel.toggleLiveUpdates(true) }
 
     IOS26Canvas {
         // 底栏第 2 栏是「我的」，页面主标题跟着走；里面各段仍是设置项。
-        IOS26StickyPage(title = "我的") {
+        var materialExpanded by remember { mutableStateOf(false) }
+        var materialAnchor by remember { mutableStateOf<Rect?>(null) }
+        IOS26StickyPage(
+            title = "我的",
+            // 材质下拉展开时强制录制页面内容，玻璃面板底下才有东西可采样
+            recordBackdrop = materialExpanded,
+            overlay = { backdrop ->
+                GlassSelectMenu(
+                    expanded = materialExpanded,
+                    onDismiss = { materialExpanded = false },
+                    backdrop = backdrop,
+                    anchor = materialAnchor,
+                    items = materialEntries().map { (level, label) ->
+                        GlassSelectItem(text = label, selected = material == level) {
+                            viewModel.setMaterial(level)
+                        }
+                    },
+                )
+            },
+        ) {
             item { IOS26PageHeader("我的", "让 LinkGrab 更符合你的使用习惯。", topPadding = 0.dp) }
 
             // 分组标题语言与二级页（更新设置/关于应用）统一：
@@ -119,37 +146,39 @@ fun SettingsScreen(
             item {
                 SectionLabel("外观")
                 IOS26Panel(Modifier.fillMaxWidth()) {
-                    Text("界面主题", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = iosLabel())
-                    Text(
-                        "切换整套界面、导航和动效风格",
-                        fontSize = 13.sp,
-                        color = iosSecondaryLabel(),
-                        modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
+                    // 应用材质效果：一行入口 + 浮在页面上的玻璃下拉（四档，见 GlassSelectMenu）
+                    var materialExpanded by remember { mutableStateOf(false) }
+                    var materialAnchor by remember { mutableStateOf<Rect?>(null) }
+                    val materialHaptic = LocalHapticFeedback.current
+                    val materialChevron by animateFloatAsState(
+                        targetValue = if (materialExpanded) 90f else 0f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                        label = "materialChevron",
                     )
-                    val styleHaptic = LocalHapticFeedback.current
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VisualStyleCard(
-                            title = "液态玻璃",
-                            description = "默认 · 通透折射",
-                            styleIndex = 0,
-                            selected = visualStyle == 0,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            styleHaptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                            viewModel.setVisualStyle(0)
-                        }
-                        VisualStyleCard(
-                            title = "柔光玻璃",
-                            description = "中性表面 · 渐进模糊",
-                            styleIndex = 1,
-                            selected = visualStyle == 1,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            styleHaptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                            viewModel.setVisualStyle(1)
-                        }
+                    IOS26ListRow(
+                        "应用材质效果",
+                        "底栏、按钮和菜单的玻璃质感",
+                        modifier = Modifier.onGloballyPositioned { materialAnchor = it.boundsInWindow() },
+                        onClick = {
+                            materialHaptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            materialExpanded = !materialExpanded
+                        },
+                    ) {
+                        Text(
+                            materialLabel(material),
+                            color = iosSecondaryLabel(),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                        )
+                        Icon(
+                            Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = iosDisclosureColor(),
+                            modifier = Modifier
+                                .size(IOS26IconSize.Disclosure)
+                                .rotate(materialChevron),
+                        )
                     }
-                    IOS26Divider(Modifier.padding(vertical = 12.dp))
                     // 深色模式：下载源同款下拉选择（点击展开、当前项打勾、选中即收起）
                     val modeName = when (colorMode) { 0 -> "跟随系统"; 2 -> "深色"; else -> "浅色" }
                     var modeExpanded by remember { mutableStateOf(false) }
@@ -327,102 +356,6 @@ fun SettingsScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun VisualStyleCard(
-    title: String,
-    description: String,
-    styleIndex: Int,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val accent = when (styleIndex) {
-        1 -> Color(0xFF3482FF)
-        else -> Color(0xFF007AFF)
-    }
-    val background = when (styleIndex) {
-        1 -> Color(0xFFF7F7F7)
-        else -> Color(0xFFF2F2F7)
-    }
-    val cardShape: androidx.compose.ui.graphics.Shape = when (styleIndex) {
-        1 -> RoundedCornerShape(22.dp)
-        else -> RoundedCornerShape(18.dp)
-    }
-    val miniShape: androidx.compose.ui.graphics.Shape = when (styleIndex) {
-        1 -> RoundedCornerShape(8.dp)
-        else -> RoundedCornerShape(11.dp)
-    }
-    val innerShape: androidx.compose.ui.graphics.Shape = when (styleIndex) {
-        1 -> RoundedCornerShape(16.dp)
-        else -> RoundedCornerShape(13.dp)
-    }
-    val miniColors = when (styleIndex) {
-        1 -> listOf(Color.White, Color(0xFFEAF2FF), Color.White)
-        else -> List(3) { Color.White.copy(alpha = 0.82f) }
-    }
-    val borderColor by androidx.compose.animation.animateColorAsState(
-        if (selected) accent else iosDisclosureColor().copy(alpha = 0.35f),
-        animationSpec = tween(220),
-        label = "styleCardBorder",
-    )
-    val scale by animateFloatAsState(
-        if (selected) 1f else 0.97f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
-        label = "styleCardScale",
-    )
-    Column(
-        modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(cardShape)
-            .then(if (com.linkgrab.app.ui.designsystem.LocalUnifiedUi.current) Modifier
-                else Modifier.border(if (selected) 2.dp else 1.dp, borderColor, cardShape))
-            .background(
-                if (selected && com.linkgrab.app.ui.designsystem.LocalUnifiedUi.current)
-                    androidx.compose.material3.MaterialTheme.colorScheme.primaryContainer else iosGroupedBackground(),
-                cardShape,
-            )
-            .semantics { this.selected = selected }
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .padding(9.dp),
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .height(74.dp)
-                .background(background, innerShape)
-                .padding(10.dp),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(if (styleIndex == 0) 0.64f else 0.48f)
-                    .height(7.dp)
-                    .background(Color(0xFF2B303A).copy(alpha = 0.70f), RoundedCornerShape(4.dp)),
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                repeat(3) { index ->
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(29.dp)
-                            .background(miniColors[index], miniShape),
-                    )
-                }
-            }
-        }
-        Text(
-            title,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = iosLabel(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Text(description, fontSize = 11.sp, color = iosSecondaryLabel(), maxLines = 1)
     }
 }
 

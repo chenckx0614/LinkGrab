@@ -7,7 +7,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -43,7 +42,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -61,11 +59,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import com.linkgrab.app.ui.designsystem.LocalUnifiedUi
 import com.linkgrab.app.ui.designsystem.LinkGrabUi
 import com.linkgrab.app.ui.designsystem.SettingsCard
 import com.linkgrab.app.ui.designsystem.PreferenceRow
-import com.linkgrab.app.ui.designsystem.SoftGlassBlur
+import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
+import com.haooz.softglass.shape.ContinuousCapsule
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.linkgrab.app.ui.glass.GlassBlurBand
+import com.linkgrab.app.ui.glass.glassRecordingActive
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -73,10 +78,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
-import com.linkgrab.app.ui.liquid.InteractiveHighlight
-import com.linkgrab.app.ui.liquid.computeLiquidDragTransform
+import com.linkgrab.app.ui.glass.InteractiveHighlight
+import com.linkgrab.app.ui.glass.computeLiquidDragTransform
 import kotlinx.coroutines.delay
 import kotlin.math.absoluteValue
 import androidx.compose.ui.platform.LocalDensity
@@ -84,40 +87,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.capsule.ContinuousCapsule
-import com.kyant.capsule.ContinuousRoundedRectangle
-import com.kyant.shapes.RoundedCornerStyle
-import com.kyant.shapes.RoundedRectangle
 
 /* =========================================================
- * iOS 26 Liquid Glass Design System for LinkGrab
+ * LinkGrab Design System
  *
  * Visual principles:
  * - System Blue as the single accent color
- * - Ultra-clean grouped backgrounds (#F2F2F7 / #000000)
- * - Translucent glass surfaces with subtle blur, vibrancy
- *   and hairline highlights
+ * - 实色分组卡片，卡片上不画玻璃；玻璃只属于悬浮层
+ *   （底栏、顶栏圆钮、下拉菜单、吸顶栏），材质由四档统一决定，
+ *   入口在 ui/glass 的 softGlass()
  * - Continuous, generous corner radii (squircle-like)
  * - Refined typography with tight tracking and clear hierarchy
  * - Physics-based spring animations for all interactions
@@ -169,53 +155,25 @@ val IOSGlassStrokeDark = Color.White.copy(alpha = 0.10f)
 // MARK: - Theme Helpers
 
 @Composable
-fun iosBlue(): Color = when {
-    LocalUnifiedUi.current -> MaterialTheme.colorScheme.primary
-    isInDarkTheme() -> IOSBlueDark
-    else -> IOSBlue
-}
+fun iosBlue(): Color = MaterialTheme.colorScheme.primary
 
 @Composable
-fun iosBackground(): Color = when {
-    LocalUnifiedUi.current -> MaterialTheme.colorScheme.background
-    isInDarkTheme() -> IOSBackgroundDark
-    else -> IOSBackgroundLight
-}
+fun iosBackground(): Color = MaterialTheme.colorScheme.background
 
 @Composable
-fun iosGroupedBackground(): Color = when {
-    LocalUnifiedUi.current -> MaterialTheme.colorScheme.surface
-    isInDarkTheme() -> IOSGroupedBackgroundDark
-    else -> IOSGroupedBackgroundLight
-}
+fun iosGroupedBackground(): Color = MaterialTheme.colorScheme.surface
 
 @Composable
-fun iosSecondaryBackground(): Color = when {
-    LocalUnifiedUi.current -> MaterialTheme.colorScheme.surfaceVariant
-    isInDarkTheme() -> IOSSecondaryBackgroundDark
-    else -> IOSSecondaryBackgroundLight
-}
+fun iosSecondaryBackground(): Color = MaterialTheme.colorScheme.surfaceVariant
 
 @Composable
-fun iosTertiaryBackground(): Color = when {
-    LocalUnifiedUi.current -> MaterialTheme.colorScheme.surfaceVariant
-    isInDarkTheme() -> IOSTertiaryBackgroundDark
-    else -> IOSTertiaryBackgroundLight
-}
+fun iosTertiaryBackground(): Color = MaterialTheme.colorScheme.surfaceVariant
 
 @Composable
-fun iosLabel(): Color = when {
-    LocalUnifiedUi.current -> MaterialTheme.colorScheme.onSurface
-    isInDarkTheme() -> IOSLabelDark
-    else -> IOSLabelLight
-}
+fun iosLabel(): Color = MaterialTheme.colorScheme.onSurface
 
 @Composable
-fun iosSecondaryLabel(): Color = when {
-    LocalUnifiedUi.current -> MaterialTheme.colorScheme.onSurfaceVariant
-    isInDarkTheme() -> IOSSecondaryLabelDark
-    else -> IOSSecondaryLabelLight
-}
+fun iosSecondaryLabel(): Color = MaterialTheme.colorScheme.onSurfaceVariant
 
 @Composable
 fun iosTertiaryLabel(): Color = when {
@@ -230,39 +188,20 @@ fun iosSeparator(): Color = when {
 }
 
 @Composable
-fun iosGlass(): Color = when {
-    LocalUnifiedUi.current -> MaterialTheme.colorScheme.surface
-    isInDarkTheme() -> IOSGlassDark
-    else -> IOSGlassLight
-}
+fun iosGlass(): Color = MaterialTheme.colorScheme.surface
 
 @Composable
-// 调用点上的 border() 自然什么都不画，不必逐个页面去删。
-fun iosGlassStroke(): Color = if (LocalUnifiedUi.current) Color.Transparent
-else if (isInDarkTheme()) IOSGlassStrokeDark else IOSGlassStrokeLight
+// 恒为透明：调用点上的 border() 什么都不画，边光由玻璃 shader 自己出。
+fun iosGlassStroke(): Color = Color.Transparent
 
 @Composable
-fun iosError(): Color = when {
-    LocalUnifiedUi.current -> MaterialTheme.colorScheme.error
-    isInDarkTheme() -> IOSRedDark
-    else -> IOSRed
-}
+fun iosError(): Color = MaterialTheme.colorScheme.error
 
 // MARK: - Shape Tokens
 
-/**
- * 圆角令牌。HyperOS 下一律换成连续曲率（squircle），半径同时收到系统设置的档位；
- * iOS 下用 Capsule 的 G2 连续曲率（比 RoundedCornerShape 更接近 iOS 真实圆角）。
- *
- * 写成 composable getter 而不是 val：Shape 要在**创建时**就知道当前主题，
- * `createOutline` 里读不到 CompositionLocal。调用点语法不用改。
- */
-val IOSCornerLarge: Shape
-    @Composable get() = ContinuousRoundedRectangle(if (LocalUnifiedUi.current) 20.dp else 32.dp)
-
-val IOSCornerMedium: Shape
-    @Composable get() = ContinuousRoundedRectangle(if (LocalUnifiedUi.current) 20.dp else 24.dp)
-
+/** 圆角令牌：全部是 G2 连续曲率（squircle），与玻璃 shader 的圆角同一套几何。 */
+val IOSCornerLarge: Shape = ContinuousRoundedRectangle(20.dp)
+val IOSCornerMedium: Shape = ContinuousRoundedRectangle(20.dp)
 val IOSCornerSmall: Shape = ContinuousRoundedRectangle(16.dp)
 val IOSCornerXSmall: Shape = ContinuousRoundedRectangle(12.dp)
 
@@ -306,9 +245,7 @@ fun iosDisclosureColor(): Color = iosSecondaryLabel()
 fun IOS26Canvas(content: @Composable () -> Unit) {
     val bg = iosBackground()
     Box(
-        modifier = if (LocalUnifiedUi.current) Modifier.background(bg) else Modifier.background(
-            Brush.verticalGradient(listOf(bg, bg, bg.copy(alpha = 0.98f)))
-        ),
+        modifier = Modifier.background(bg),
         content = { content() },
     )
 }
@@ -320,26 +257,7 @@ fun IOS26Panel(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (LocalUnifiedUi.current) {
-        SettingsCard(modifier, content)
-        return
-    }
-    val glass = iosGlass()
-    val stroke = iosGlassStroke()
-    Column(
-        modifier = modifier
-            .shadow(
-                elevation = 8.dp,
-                shape = IOSCornerLarge,
-                ambientColor = Color.Black.copy(alpha = 0.06f),
-                spotColor = Color.Black.copy(alpha = 0.10f),
-            )
-            .clip(IOSCornerLarge)
-            .background(glass)
-            .border(0.5.dp, stroke, IOSCornerLarge)
-            .padding(20.dp),
-        content = content,
-    )
+    SettingsCard(modifier, content)
 }
 
 // MARK: - List Row
@@ -352,101 +270,28 @@ fun IOS26ListRow(
     onClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
-    if (LocalUnifiedUi.current) {
-        PreferenceRow(title, subtitle, modifier, onClick, trailing)
-        return
-    }
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        if (pressed && onClick != null) 0.98f else 1f,
-        spring(dampingRatio = 0.78f, stiffness = 680f),
-        label = "ios26ListRowScale",
-    )
-    val haptic = LocalHapticFeedback.current
-    val rowModifier = if (onClick != null) {
-        modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(ContinuousRoundedRectangle(12.dp))
-            .clickable(interactionSource = source, indication = null) {
-                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                onClick()
-            }
-    } else {
-        modifier
-    }
-    Row(
-        modifier = rowModifier.fillMaxWidth().padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Medium,
-                color = iosLabel(),
-                letterSpacing = (-0.2).sp,
-            )
-            subtitle?.let {
-                Text(
-                    it,
-                    fontSize = 14.sp,
-                    color = iosSecondaryLabel(),
-                    modifier = Modifier.padding(top = 2.dp),
-                    letterSpacing = (-0.1).sp,
-                )
-            }
-        }
-        trailing()
-    }
+    PreferenceRow(title, subtitle, modifier, onClick, trailing)
 }
 
 // MARK: - Buttons
 
 @Composable
 /**
- * 主操作按钮。默认实色蓝（无需 backdrop 即可用，向后兼容所有旧调用点）；
- * 传入 [backdrop] 时切换为液态玻璃样式 —— 移植自 Nexio 的 LiquidGlassTextButton：
- * 用 backdrop 库采样身后内容做 vibrancy + blur + lens 折射，按压缩放形变 +
- * Confirm 触感不变。
+ * 主操作按钮：实色蓝。卡片上不放玻璃，所以它没有采样源，任何位置都能直接用。
+ *
+ * 按压形变：整体生长 + 沿拖动方向拉伸 + tanh 阻尼跟手 + 触摸点高光 + Confirm 触感。
  */
 fun IOS26Button(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    backdrop: Backdrop? = null,
 ) {
-    // 按压形变学习自 Nexio 课程表按钮：整体生长 + 沿拖动方向拉伸 + tanh 阻尼
-    // 跟手 + 触摸点高光 + Confirm 触感（替代旧的 collectIsPressed 纯缩放）。
     val animationScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val interactiveHighlight = remember(animationScope) { InteractiveHighlight(animationScope) }
     val interactionSource = remember { MutableInteractionSource() }
-    val isLight = !isInDarkTheme()
-    val buttonCorner = if (LocalUnifiedUi.current) 16.dp else 24.dp
-    val buttonGlassShape: () -> androidx.compose.ui.graphics.Shape = remember(buttonCorner) {
-        { RoundedRectangle(buttonCorner, RoundedCornerStyle.Continuous) }
-    }
-
-    val liquidEffects: com.kyant.backdrop.BackdropEffectScope.() -> Unit = remember {
-        {
-            vibrancy()
-            blur(8.dp.toPx())
-            lens(8f.dp.toPx(), 24f.dp.toPx())
-        }
-    }
-    // 液态玻璃底色：浅色环境略透一点，让采样出的内容露出来
-    val liquidBase = if (enabled) iosBlue().copy(alpha = if (isLight) 0.82f else 0.74f)
-    else iosBlue().copy(alpha = 0.38f)
-    val onDrawSurface: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit =
-        remember(liquidBase, interactiveHighlight) {
-            {
-                drawRect(liquidBase)
-                drawRect(Color.Black.copy(alpha = 0.03f * interactiveHighlight.pressProgress))
-            }
-        }
-
+    val accent = iosBlue()
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -464,21 +309,8 @@ fun IOS26Button(
                 translationX = drag.translationX
                 translationY = drag.translationY
             }
-            .clip(ContinuousRoundedRectangle(buttonCorner))
-            .then(
-                if (backdrop != null) {
-                    Modifier.drawBackdrop(
-                        backdrop = backdrop,
-                        shape = buttonGlassShape,
-                        effects = liquidEffects,
-                        highlight = null,
-                        shadow = null,
-                        onDrawSurface = onDrawSurface,
-                    )
-                } else {
-                    Modifier.background(if (enabled) iosBlue() else iosBlue().copy(alpha = 0.38f))
-                },
-            )
+            .clip(ContinuousRoundedRectangle(16.dp))
+            .background(if (enabled) accent else accent.copy(alpha = 0.38f))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -495,7 +327,7 @@ fun IOS26Button(
     ) {
         Text(
             text,
-            color = if (LocalUnifiedUi.current) MaterialTheme.colorScheme.onPrimary else Color.White,
+            color = MaterialTheme.colorScheme.onPrimary,
             fontWeight = FontWeight.SemiBold,
             fontSize = 16.sp,
             letterSpacing = (-0.2).sp,
@@ -515,7 +347,7 @@ fun IOS26OutlinedButton(
     val interactiveHighlight = remember(animationScope) { InteractiveHighlight(animationScope) }
     val interactionSource = remember { MutableInteractionSource() }
     val glass = iosGlass()
-    val shape = if (LocalUnifiedUi.current) ContinuousRoundedRectangle(16.dp) else IOSCornerMedium
+    val shape = ContinuousRoundedRectangle(16.dp)
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -535,7 +367,6 @@ fun IOS26OutlinedButton(
             }
             .clip(shape)
             .background(glass)
-            .border(0.5.dp, iosGlassStroke(), shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -574,8 +405,7 @@ fun IOS27TextField(
     singleLine: Boolean = true,
     keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
 ) {
-    val unified = LocalUnifiedUi.current
-    val fieldShape = if (unified && singleLine && label == null) ContinuousCapsule else IOSCornerXSmall
+    val fieldShape = if (singleLine && label == null) ContinuousCapsule else IOSCornerXSmall
     TextField(
         value = value,
         onValueChange = onValueChange,
@@ -585,7 +415,7 @@ fun IOS27TextField(
         singleLine = singleLine,
         keyboardOptions = keyboardOptions,
         label = label?.let { { Text(it) } },
-        placeholder = placeholder?.let { { Text(it, color = if (unified) iosSecondaryLabel() else iosTertiaryLabel()) } },
+        placeholder = placeholder?.let { { Text(it, color = iosSecondaryLabel()) } },
         colors = TextFieldDefaults.colors(
             focusedContainerColor = iosTertiaryBackground(),
             unfocusedContainerColor = iosTertiaryBackground(),
@@ -630,11 +460,10 @@ fun IOS26Choice(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val unified = LocalUnifiedUi.current
     val colors = MaterialTheme.colorScheme
-    val shape = if (unified) ContinuousCapsule else IOSCornerSmall
+    val shape = ContinuousCapsule
     val background by animateColorAsState(
-        if (selected && unified) colors.primaryContainer else if (selected) iosBlue() else iosTertiaryBackground(),
+        if (selected) colors.primaryContainer else iosTertiaryBackground(),
         tween(180),
         label = "ios26ChoiceBg",
     )
@@ -643,23 +472,19 @@ fun IOS26Choice(
         modifier = modifier
             .clip(shape)
             .background(background)
-            .then(if (unified) Modifier.heightIn(min = 35.dp) else Modifier.border(
-                0.5.dp,
-                if (selected) iosBlue() else iosSeparator().copy(alpha = 0.5f),
-                IOSCornerSmall,
-            ))
+            .heightIn(min = 35.dp)
             .semantics { this.selected = selected }
             .clickable {
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                 onClick()
             }
-            .padding(horizontal = 14.dp, vertical = if (unified) 6.dp else 9.dp),
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            color = if (selected && unified) colors.onPrimaryContainer else if (selected) Color.White else iosLabel(),
-            fontWeight = if (selected && unified) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) colors.onPrimaryContainer else iosLabel(),
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             fontSize = 14.sp,
             letterSpacing = (-0.1).sp,
         )
@@ -694,15 +519,9 @@ fun IOS26Switch(
     var hasVibratedOnce by remember { mutableStateOf(false) }
     var currentDragInteraction by remember { mutableStateOf<DragInteraction.Start?>(null) }
 
-    // miuix 的开关弹簧带一点点回弹（0.7 / 0.6），iOS 那边是不回弹。
-    // 这是 fork 相对上游改过的地方之一，两个主题各自保留自己的手感。
-    val softGlass = LocalUnifiedUi.current
-    val thumbOffsetSpring = remember(softGlass) {
-        spring<Dp>(dampingRatio = if (softGlass) 0.7f else Spring.DampingRatioNoBouncy, stiffness = 987f)
-    }
-    val thumbScaleSpring = remember(softGlass) {
-        spring<Float>(dampingRatio = if (softGlass) 0.6f else Spring.DampingRatioNoBouncy, stiffness = 987f)
-    }
+    // miuix 的开关弹簧带一点点回弹（0.7 / 0.6）：滑块到位时有一下极轻的回弹。
+    val thumbOffsetSpring = remember { spring<Dp>(dampingRatio = 0.7f, stiffness = 987f) }
+    val thumbScaleSpring = remember { spring<Float>(dampingRatio = 0.6f, stiffness = 987f) }
 
     val trackWidth = 49.dp
     val trackHeight = 28.dp
@@ -725,15 +544,9 @@ fun IOS26Switch(
             if (enabled) iosBlue() else iosBlue().copy(alpha = 0.4f)
         } else {
             if (enabled) {
-                if (softGlass) {
-                    if (isInDarkTheme()) Color(0xFF424242) else Color(0xFFECECEC)
-                } else if (isInDarkTheme()) {
-                    Color(0xFF48484A)
-                } else {
-                    Color(0xFFE5E5EA)
-                }
+                if (isInDarkTheme()) Color(0xFF424242) else Color(0xFFECECEC)
             } else {
-                if (isInDarkTheme()) Color(0xFF2C2C2E) else Color(0xFFF0F0F2)
+                if (isInDarkTheme()) Color(0xFF3A3A3C) else Color(0xFFEBEBED)
             }
         },
         animationSpec = spring(dampingRatio = 0.99f, stiffness = 438.6f),
@@ -827,12 +640,11 @@ fun IOS26Switch(
     }
 }
 
-/** 卡片内标题：iOS 20sp SemiBold；HyperOS 16sp Medium（miuix 卡片内不放大标题）。 */
-@Composable
-fun iosCardTitleSize(): androidx.compose.ui.unit.TextUnit = if (LocalUnifiedUi.current) 17.sp else 20.sp
+/** 卡片内标题：17sp Medium（卡片内不放大标题）。 */
+fun iosCardTitleSize(): androidx.compose.ui.unit.TextUnit = 17.sp
 
 @Composable
-fun iosCardTitleWeight(): FontWeight = if (LocalUnifiedUi.current) FontWeight.Medium else FontWeight.SemiBold
+fun iosCardTitleWeight(): FontWeight = FontWeight.Medium
 
 // MARK: - Typography
 
@@ -845,7 +657,7 @@ fun IOS26LargeTitle(title: String, subtitle: String? = null) {
             fontSize = 34.sp,
             fontWeight = titleWeight,
             color = iosLabel(),
-            letterSpacing = (if (LocalUnifiedUi.current) 0.0 else -0.8).sp,
+            letterSpacing = 0.0.sp,
         )
         subtitle?.let {
             Text(
@@ -860,7 +672,7 @@ fun IOS26LargeTitle(title: String, subtitle: String? = null) {
 
 @Composable
 fun IOS26PageHeader(title: String, subtitle: String? = null, topPadding: androidx.compose.ui.unit.Dp = 16.dp) {
-    Column(Modifier.padding(start = if (LocalUnifiedUi.current) 12.dp else 0.dp, top = topPadding, bottom = 8.dp)) {
+    Column(Modifier.padding(start = 12.dp, top = topPadding, bottom = 8.dp)) {
         IOS26LargeTitle(title, subtitle)
     }
 }
@@ -914,12 +726,7 @@ fun IOS26IconCapsule(
 
 @Composable
 fun IOS26Divider(modifier: Modifier = Modifier) {
-    if (LocalUnifiedUi.current) return
-    androidx.compose.material3.HorizontalDivider(
-        modifier = modifier,
-        thickness = 0.5.dp,
-        color = iosSeparator().copy(alpha = 0.5f),
-    )
+    // 卡片内不画分隔线（行与行之间靠留白分隔）。保留签名：调用点不必逐个去删。
 }
 
 // MARK: - Sticky Blur Header (iOS 26 navigation bar)
@@ -936,35 +743,24 @@ private val IOS26HeaderFade = 16.dp
 /** 顶栏圆形材质的显现进度；图标始终保留，玻璃遮罩在滚动过阈值后才出现。 */
 val LocalTopBarMaterialAlpha = staticCompositionLocalOf { 1f }
 
-/** 滚动超过这段距离后，吸顶模糊才开始出现。 */
-val IOS26HeaderScrollThreshold = 56.dp
+fun pageHeaderHeight(): Dp = LinkGrabUi.TopBarHeight
 
 @Composable
-fun pageHeaderHeight(): Dp = if (LocalUnifiedUi.current) LinkGrabUi.TopBarHeight else IOS26HeaderHeight
-
-@Composable
-fun pageHeaderScrollThresholdPx(): Int {
-    val threshold = if (LocalUnifiedUi.current) LinkGrabUi.MaterialThreshold else IOS26HeaderScrollThreshold
-    return with(LocalDensity.current) { threshold.roundToPx() }
-}
+fun pageHeaderScrollThresholdPx(): Int =
+    with(LocalDensity.current) { LinkGrabUi.MaterialThreshold.roundToPx() }
 
 /**
- * iOS 26-style pinned navigation bar. It stays attached to the top of the
- * screen while content scrolls underneath, and applies a real backdrop blur
- * (sampled from [backdrop], which should record the scrolling content via
- * `Modifier.layerBackdrop(backdrop)`).
+ * 吸顶导航栏。
  *
- * 沉浸效果对齐 Nexio 课程表的 ProgressiveBlurTopBar（性能档）：
- * 1. 糊层不再是「统一模糊 + 硬底边 + 独立渐隐条」，而是整块 blur(12dp) 后用
- *    DstIn 垂直渐变把糊层底边**溶解**进页面，过渡连续无硬边；
- * 2. 表面着色 55% × progress（与底栏毛玻璃同档），滚动内容隐约透出；
- * 3. 叠加一层随滚动淡入的轻量 surface 渐变遮罩，只软化上缘。
- * 行为仍匹配 UIKit：顶部时全透明，滚动后出现 compact 标题。
+ * 顶栏自身透明；内容滚过阈值后，出现一条「整块模糊 + 底边渐隐」的材质带，
+ * 小标题与圆钮的玻璃底随同一个进度淡入。带子是 [GlassBlurBand]，材质跟全局档位。
+ *
+ * [backdrop] 应是页面内容通过 `Modifier.layerBackdrop(backdrop)` 录出来的采样层。
  */
 @Composable
 fun IOS26BlurHeader(
     title: String,
-    backdrop: Backdrop,
+    backdrop: GlassBackdrop,
     scrolled: Boolean,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
@@ -972,102 +768,23 @@ fun IOS26BlurHeader(
 ) {
     val progress by animateFloatAsState(
         targetValue = if (scrolled) 1f else 0f,
-        animationSpec = tween(if (LocalUnifiedUi.current) LinkGrabUi.MaterialDuration else 260),
+        animationSpec = tween(LinkGrabUi.MaterialDuration),
         label = "ios26HeaderProgress",
     )
     val bg = iosBackground()
     val titleColor = iosLabel()
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val unified = LocalUnifiedUi.current
-    val blurHeight = topInset + if (unified) 80.dp else IOS26HeaderHeight + IOS26HeaderFade
-    // 糊层底边溶解曲线（参照 Nexio edgeFadeStart=0.88 的多档缓收）
-    val fadeBrush = remember(bg) {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White,
-                0.484f to Color.White,
-                0.88f to Color.White.copy(alpha = 0.45f),
-                1.0f to Color.Transparent,
-            ),
-        )
-    }
-    // 顶部渐变遮罩：多档缓收，不再是一条硬边
-    val gradientMaskHeight = IOS26HeaderHeight + 40.dp
+    val blurHeight = topInset + 80.dp
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(if (unified) blurHeight else blurHeight + (gradientMaskHeight - IOS26HeaderHeight - IOS26HeaderFade).coerceAtLeast(0.dp)),
+            .height(blurHeight),
     ) {
-        // 1) 渐进糊层：blur 采样 + DstIn 垂直淡出，底边溶进页面。
-        //    Offscreen 合成是 DstIn 生效的前提。
-        if (unified) {
-            if (scrolled || progress > 0f) {
-                SoftGlassBlur(backdrop, blurHeight, bg, alpha = { progress })
-            }
-        } else Box(
-            Modifier
-                .fillMaxWidth()
-                .height(blurHeight)
-                .graphicsLayer {
-                    alpha = progress
-                    compositingStrategy = CompositingStrategy.Offscreen
-                    clip = true
-                }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(fadeBrush, blendMode = BlendMode.DstIn)
-                }
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { RectangleShape },
-                    highlight = { null },
-                    shadow = { null },
-                    // 未滚动时 backdrop 图层根本不录（见
-                    // rememberBackdropLayerActive），这里什么都不画。
-                    effects = {
-                        val p = progress
-                        if (p > 0.01f) {
-                            // 与结果页底栏毛玻璃同款：blur 18dp，视觉统一
-                            blur(12f.dp.toPx(), androidx.compose.ui.graphics.TileMode.Mirror)
-                            padding = 0f
-                        }
-                    },
-                    onDrawSurface = {
-                        val p = progress
-                        if (p > 0.01f) {
-                            // 着色提到 0.55：模糊内容透得出来，又不糊住标题
-                            drawRect(bg.copy(alpha = if (unified) 0.2f else 0.55f * p))
-                        }
-                    },
-                )
-        )
-        // 2) surface 渐变遮罩：随滚动淡入，软化顶部边缘
-        if (!unified) Box(
-            Modifier
-                .fillMaxWidth()
-                .height(gradientMaskHeight)
-                .align(Alignment.TopCenter)
-                .graphicsLayer { alpha = progress }
-                .drawBehind {
-                    // 之前最高 0.85 的实色遮罩把模糊全盖死了（看起来像没糊）；
-                    // 降到轻罩一层，只负责软化上缘，让玻璃透出来
-                    drawRect(
-                        Brush.verticalGradient(
-                            0f to bg.copy(alpha = 0.32f),
-                            0.45f to bg.copy(alpha = 0.20f),
-                            0.7f to bg.copy(alpha = 0.10f),
-                            0.85f to bg.copy(alpha = 0.04f),
-                            0.93f to bg.copy(alpha = 0.01f),
-                            1f to Color.Transparent,
-                        )
-                    )
-                }
-        )
-        // 顶栏圆钮的玻璃底常驻：以前这里跟着滚动进度从 0 淡入，页面停在顶部时
-        // alpha=0，按钮只剩一个光秃秃的箭头，像丢了圆形遮罩。滚动只该决定背后
-        // 那层模糊出不出，按钮本身不该消失。
-        CompositionLocalProvider(LocalTopBarMaterialAlpha provides if (unified) progress else 1f) {
-        if (unified) {
+        if (scrolled || progress > 0f) {
+            GlassBlurBand(backdrop, blurHeight, bg, alpha = { progress })
+        }
+        // 圆钮的玻璃底常驻由这个透明度控制：页面停在顶部时只剩图标，滚动后玻璃长出来。
+        CompositionLocalProvider(LocalTopBarMaterialAlpha provides progress) {
             Box(
                 Modifier.fillMaxWidth().padding(top = topInset).height(LinkGrabUi.TopBarHeight)
                     .padding(horizontal = LinkGrabUi.PageHorizontal),
@@ -1083,34 +800,6 @@ fun IOS26BlurHeader(
                 }
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, content = actions)
             }
-        } else {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = topInset)
-                .height(if (unified) LinkGrabUi.TopBarHeight else IOS26HeaderHeight)
-                .padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onBack != null) {
-                IOS26BackButton(onClick = onBack, backdrop = backdrop)
-                Spacer(Modifier.size(14.dp))
-            }
-            Text(
-                title,
-                // miuix 折叠后的小标题是 19sp Medium（不是 title3 的 20sp）
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = titleColor,
-                letterSpacing = (-0.2).sp,
-                maxLines = 1,
-                modifier = Modifier
-                    .weight(1f)
-                    .graphicsLayer { alpha = progress },
-            )
-            actions()
-        }
-        }
         }
     }
 }
@@ -1138,40 +827,35 @@ fun rememberBackdropLayerActive(scrolled: Boolean): Boolean {
     return active
 }
 
+/** 列表页自己的滚动状态：页面内「一滚动就收起」的浮层从这里拿。 */
+val LocalPageListState = staticCompositionLocalOf<LazyListState?> { null }
+
 /**
- * A page scaffold with a pinned iOS 26 blur header over a [LazyColumn].
- * The scrolling content is recorded into a backdrop layer so the header can
- * blur it in real time. Large titles should remain a content item — the
- * compact header title fades in once the page is scrolled.
+ * 带吸顶栏的列表页。
+ *
+ * 内容（页面底色 + 列表）录进一个采样层，吸顶栏从它取样；吸顶栏和浮层都画在这一层之外，
+ * 所以不会采样到自己。底色必须在录制层**内部**：列表顶部那段 contentPadding 在层里是
+ * 全透明的，浮层里的玻璃正好盖在那一段上时，糊过去只能糊到空气。
+ *
+ * [overlay] 拿得到本页的采样层，浮层（下拉菜单、遮罩）里的玻璃靠它取到页面内容。
+ * [recordBackdrop] 为 true 时即使没滚动也强制录制——浮层里的玻璃要采样页面内容才有模糊，
+ * 页面停在顶部时图层默认不录，玻璃会退化成一块实色。
  */
 @Composable
 fun IOS26StickyPage(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
-    spacedBy: Dp = 20.dp,
     bottomSpacing: Dp = 100.dp,
     applyImePadding: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
-    /**
-     * 盖在整页之上的浮层（下拉菜单、遮罩等）。拿得到本页的 [Backdrop]，
-     * 浮层里的液态玻璃才能采样到页面内容。放在最后绘制，位于吸顶栏之上。
-     */
-    overlay: @Composable BoxScope.(Backdrop) -> Unit = {},
-    /**
-     * 强制把内容录进 backdrop 图层（即使没滚动）。浮层里的玻璃（如右上角菜单）
-     * 要采样页面内容才有模糊；页面停在顶部时图层默认不录，玻璃会变一片死白。
-     */
+    /** 旧参数：列表间距现在统一是 LinkGrabUi.SectionGap，传了也不生效。 */
+    spacedBy: Dp = 20.dp,
+    overlay: @Composable BoxScope.(GlassBackdrop) -> Unit = {},
     recordBackdrop: Boolean = false,
-    /**
-     * 内容采样层，传给页面内的液态玻璃按钮（[IOS26Button] 的 backdrop 参数）。
-     * 非 null 时内容会被额外录进这一层，按钮才能采样到身后内容做出液态玻璃质感。
-     */
-    contentBackdrop: LayerBackdrop? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val unified = LocalUnifiedUi.current
     val scrollThreshold = pageHeaderScrollThresholdPx()
     val scrolled by remember(scrollThreshold) {
         derivedStateOf {
@@ -1180,74 +864,59 @@ fun IOS26StickyPage(
         }
     }
     val backdrop = rememberLayerBackdrop()
-    val layerActive = rememberBackdropLayerActive(scrolled || recordBackdrop)
+    // 无材质档没有东西可采样，录制层一律不挂
+    val glassOn = glassRecordingActive()
+    val layerActive = glassOn && rememberBackdropLayerActive(scrolled || recordBackdrop)
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Box(modifier.fillMaxSize()) {
-        // 内容层：页面底色 + 列表一起录进 backdrop。
-        // 底色必须在录制层**内部**——列表顶部那段 contentPadding 在层里是
-        // 全透明的，浮层里的玻璃（右上角菜单）正好盖在那一段上，糊过去只
-        // 能糊到空气，表现就是"没有模糊"。铺上底色后任意位置都有东西可糊。
-        // 吸顶栏与浮层都在这一层之外，不会自引用。
-        Box(
-            Modifier
-                .fillMaxSize()
-                .then(if (layerActive) Modifier.layerBackdrop(backdrop) else Modifier)
-                .then(if (contentBackdrop != null) Modifier.layerBackdrop(contentBackdrop) else Modifier)
-                .background(iosBackground()),
-        ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
+    CompositionLocalProvider(LocalPageListState provides listState) {
+        Box(modifier.fillMaxSize()) {
+            Box(
+                Modifier
                     .fillMaxSize()
-                    .then(if (applyImePadding) Modifier.imePadding() else Modifier)
-                    .padding(
-                        horizontal = when {
-                            unified -> LinkGrabUi.PageHorizontal
-                            else -> 20.dp
-                        },
+                    .then(if (layerActive) Modifier.layerBackdrop(backdrop) else Modifier)
+                    .background(iosBackground()),
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (applyImePadding) Modifier.imePadding() else Modifier)
+                        .padding(horizontal = LinkGrabUi.PageHorizontal),
+                    verticalArrangement = Arrangement.spacedBy(LinkGrabUi.SectionGap),
+                    contentPadding = PaddingValues(
+                        top = topInset + LinkGrabUi.TopBarHeight + 10.dp,
+                        bottom = bottomSpacing,
                     ),
-                verticalArrangement = Arrangement.spacedBy(
-                    if (unified) LinkGrabUi.SectionGap
-                    else spacedBy,
-                ),
-                contentPadding = PaddingValues(
-                    top = topInset + when {
-                        unified -> LinkGrabUi.TopBarHeight + 10.dp
-                        else -> IOS26HeaderHeight + 10.dp
-                    },
-                    bottom = bottomSpacing,
-                ),
-                content = content,
+                    content = content,
+                )
+            }
+            IOS26BlurHeader(
+                title = title,
+                backdrop = backdrop,
+                scrolled = scrolled,
+                modifier = Modifier.align(Alignment.TopCenter),
+                onBack = onBack,
+                actions = actions,
             )
+            // 浮层最后画：盖在吸顶栏之上
+            overlay(backdrop)
         }
-        IOS26BlurHeader(
-            title = title,
-            backdrop = backdrop,
-            scrolled = scrolled,
-            modifier = Modifier.align(Alignment.TopCenter),
-            onBack = onBack,
-            actions = actions,
-        )
-        // 浮层最后画：盖在吸顶栏之上
-        overlay(backdrop)
     }
 }
 
 // MARK: - Back Button (iOS 26 circular glass style)
 
 /**
- * iOS 27 液态玻璃返回按钮：圆形真玻璃（采样页面 backdrop），按压生长 +
- * 沿拖动方向拉伸 + tanh 阻尼跟手 + 触摸点高光。实现在 ui/liquid 的
- * [com.linkgrab.app.ui.liquid.LiquidGlassBackButton]，此处保持原签名
- * 以兼容所有调用页；[backdrop] 为 null 时退回半透明实色。
+ * 顶栏返回按钮：圆形玻璃（采样页面 [backdrop]），按压生长 + 沿拖动方向拉伸。
+ * [backdrop] 为 null 时退回半透明实色。
  */
 @Composable
 fun IOS26BackButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    backdrop: Backdrop? = null,
+    backdrop: GlassBackdrop? = null,
 ) {
-    com.linkgrab.app.ui.liquid.LiquidGlassBackButton(
+    com.linkgrab.app.ui.glass.LiquidGlassBackButton(
         onClick = onClick,
         backdrop = backdrop,
         modifier = modifier,

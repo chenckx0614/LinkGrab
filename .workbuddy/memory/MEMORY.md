@@ -19,6 +19,12 @@
 - 拖动过程必须 1:1 跟手（直接用手势位移驱动），松手后用弹簧接住手指速度（把速度传给 spring，如 `initialVelocity`）。
 - 颜色 / 透明度等不挪位置的属性照常淡入淡出（tween / animate*AsState）。
 
+## 玻璃材质（3.4.11 起，单套界面）
+- 只有一套柔光玻璃界面，`LocalUnifiedUi` 已删；玻璃统一走源码内置的 SoftGlass（`com.haooz.softglass`，Apache-2.0），胶水层在 `ui/glass/SoftGlassSurface.kt`。**不要重新引入 Kyant backdrop/shapes/capsule，也不要重新引入 YINU shader（AGPL）**。
+- 四档材质 `GlassMaterialLevel`（SOFT 柔光 / LIQUID 液态 / FROSTED 清透磨砂 / NONE 无材质），设置键 `material` 0~3；材质档位必须进 `remember` key。
+- 每块玻璃的 shader key 必须独占（库按 key 全进程共享 RuntimeShader，共用会串尺寸/圆角），用胶水层键池。
+- **Compose 实际版本是 1.11.1**（不是 BOM 名义上的 1.8.2），靠 `app/build.gradle.kts` 的 `constraints {}` 钉住，别删、别为此换 BOM。
+
 ## 引导页（GuideScreen）
 - 四页推进式：欢迎「3」→ 解析（guide_parse.png）→ 历史记录（guide_history.png）→ 底栏样式选择。
 - 页间推进：旧页左移半屏渐隐 + 新页右滑入；完成时背景模糊 + 白纱展开 + 样式卡落位衔接真底栏（barEntryFrom Rect）。

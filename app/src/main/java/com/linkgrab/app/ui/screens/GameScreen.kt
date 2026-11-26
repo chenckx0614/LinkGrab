@@ -76,11 +76,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
-import com.linkgrab.app.ui.liquid.LiquidGlassBackButton
-import com.linkgrab.app.ui.liquid.LiquidGlassDropdownMenu
-import com.linkgrab.app.ui.liquid.LiquidGlassDropdownMenuItem
-import com.linkgrab.app.ui.liquid.LiquidGlassDropdownShadowPadding
+import com.haooz.softglass.backdrop.backdrops.rememberCanvasBackdrop
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import com.linkgrab.app.ui.glass.LiquidGlassBackButton
+import com.linkgrab.app.ui.glass.LiquidGlassDropdownMenu
+import com.linkgrab.app.ui.glass.LiquidGlassDropdownMenuItem
+import com.linkgrab.app.ui.glass.LiquidGlassDropdownShadowPadding
 import com.linkgrab.app.ui.theme.IOS26IconSize
 import com.linkgrab.app.ui.theme.iosBackground
 import com.linkgrab.app.ui.theme.iosBlue
@@ -308,14 +309,17 @@ fun WebPageScreen(
     // 而且截图是死图，永远不会干扰网页自身的绘制。
     val menuShadow = remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     val glassFallback = iosBackground()
-    val menuBackdrop = rememberCanvasBackdrop {
-        val shot = menuShadow.value
-        if (shot != null) {
-            drawImage(shot, topLeft = Offset.Zero)
-        } else {
-            drawRect(glassFallback)
+    val menuOnDraw: DrawScope.() -> Unit = remember(glassFallback) {
+        {
+            val shot = menuShadow.value
+            if (shot != null) {
+                drawImage(shot, topLeft = Offset.Zero)
+            } else {
+                drawRect(glassFallback)
+            }
         }
     }
+    val menuBackdrop = rememberCanvasBackdrop(menuOnDraw)
 
     LaunchedEffect(Unit) {
         delay(500) // 覆盖 push 转场窗口（440ms），转场画完才让 WebView 上场

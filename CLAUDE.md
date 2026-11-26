@@ -44,6 +44,7 @@
 - miuix-preference-android 0.9.0 (设置组件)
 - miuix-icons-android 0.9.0 (图标)
 - miuix-blur-android 0.9.0 (模糊效果，minSdk=31)
+- SoftGlass（源码内置 `com.haooz.softglass`，Apache-2.0，玻璃材质渲染；许可证在 `licenses/SoftGlass-Apache-2.0.txt`）
 - Coil 3 (图片加载)
 - Retrofit + OkHttp (网络)
 - kotlinx.serialization (JSON)
@@ -125,6 +126,7 @@ linkgrab/app/src/main/java/com/linkgrab/app/
 
 | 版本 | 日期 | 内容 |
 |------|------|------|
+| 3.4.11 | 2026-11-26 | 单套界面：删除旧液态 iOS 主题分支与 Kyant 三依赖（backdrop/shapes/capsule），玻璃统一改用源码内置的 SoftGlass（`com.haooz.softglass`，Apache-2.0）；设置→外观新增「材质效果」下拉，四档 `GlassMaterialLevel`（SOFT 柔光 / LIQUID 液态 / FROSTED 清透磨砂 / NONE 无材质），键 `material` 0~3，旧键 `visual_style` 停用；胶水层 `ui/glass/SoftGlassSurface.kt`（`Modifier.softGlass`，每块玻璃独占 shader key），`ui/liquid` 并入 `ui/glass`。Compose 实际版本 1.11.1（原由 kyant 传递带入），用 `constraints {}` 钉住。 |
 | 3.4.4 | 2026-11-13 | 抖音解析使用可取消 HTTP 请求，提前启动 WebView，第三方兜底与浏览器并行等待。 |
 | 3.4.3 | 2026-11-13 | 柔光玻璃接入 YINU 渐进模糊着色器，移除旧系统主题与 HyperOS 底栏。 |
 | 3.4.1 | 2026-11-13 | 按 YINU 设计规范迁移公共主题、业务页面、搜索筛选、确认弹窗与图片预览退场，保留原业务与路由。 |
@@ -232,6 +234,6 @@ linkgrab/app/src/main/java/com/linkgrab/app/
 ## 2026-08-13 维护规范补充
 
 - UI 重构优先检索 GitHub 开源实现和参考项目，评估 license、维护状态与 Compose 兼容性后再决定是否引入。
-- 液态玻璃优先复用现有 Miuix blur；如需真实 backdrop blur、折射或色散，再评估 Cloudy / AndroidLiquidGlass 等方案。
+- 玻璃效果统一走源码内置的 SoftGlass（`ui/glass/SoftGlassSurface.kt` 胶水层），不再引入 Kyant backdrop/shapes/capsule，也不要重新引入 YINU shader（AGPL）。
 - Android 16 Live Updates 必须同时具备 POST_NOTIFICATIONS、POST_PROMOTED_NOTIFICATIONS、ongoing、CATEGORY_PROGRESS、promoted ongoing 请求和前台服务。
 - 每次修改后必须更新版本号、更新日志、构建带版本号 APK，并完成编译验证。

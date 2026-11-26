@@ -18,11 +18,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.capsule.ContinuousRoundedRectangle
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.linkgrab.app.ui.theme.isInDarkTheme
-
-/** Migration boundary: presentation only; no preference writes or business state. */
-val LocalUnifiedUi = staticCompositionLocalOf { false }
 
 object LinkGrabUi {
     val PageHorizontal = 16.dp
@@ -55,7 +52,10 @@ fun linkGrabUiColors(dark: Boolean) = if (dark) darkColorScheme(
     outline = Color(0xFF999999),
 )
 
-/** Border-free content surface. Glass is reserved for floating chrome and overlays. */
+/**
+ * 卡片内容面：实色、无描边。玻璃只留给悬浮层（底栏、顶栏圆钮、菜单、吸顶栏），
+ * 四档材质切换时卡片本身不变——这与参考实现的分工一致。
+ */
 @Composable
 fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
