@@ -22,8 +22,18 @@ import com.linkgrab.app.ui.theme.iosSecondaryLabel
 
 data class UpdateLogItem(val version: String, val date: String, val changes: List<String>)
 
-/** 最近几个版本，进页面就能看到。每条尽量一句话说清，改动少的版本统一写「修复已知问题」。 */
-val recentLogs = listOf(
+/**
+ * 最近几个版本，进页面就能看到。每条尽量一句话说清，改动少的版本统一写「修复已知问题」。
+ *
+ * 原始数据仍按发布版本记录；展示时同一天合并成一条，只留当天最新的版本号——
+ * 一天里发好几个包时日志列表不再被版本号刷屏。
+ */
+private val rawRecentLogs = listOf(
+    UpdateLogItem("3.4.15", "2026-11-27", listOf(
+        "底栏切换时的回弹收住了",
+        "下载源改成下拉选择了",
+        "同一天的更新日志合并成一条",
+    )),
     UpdateLogItem("3.4.14", "2026-11-27", listOf(
         "点底栏切换页面时选中块不再被拉成长条",
         "深色模式也可以下拉选择了",
@@ -314,6 +324,22 @@ private val archiveLogs = listOf(
         "修复已知问题",
     )),
 )
+
+/** 同一天只显示一条：版本号取当天最新的，改动把当天所有版本合起来。 */
+val recentLogs: List<UpdateLogItem> = rawRecentLogs
+    .groupBy { it.date }
+    .values
+    .map { entries ->
+        if (entries.size == 1) {
+            entries.first()
+        } else {
+            UpdateLogItem(
+                version = entries.first().version,
+                date = entries.first().date,
+                changes = entries.flatMap { it.changes }.distinct(),
+            )
+        }
+    }
 
 @Composable
 fun UpdateLogScreen(onBack: () -> Unit) {

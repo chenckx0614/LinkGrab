@@ -169,13 +169,13 @@ class CapsuleSelector(
     }
 }
 
-/** 快弹簧：位移方向先到的那条边。 */
+/** 快弹簧：位移方向先到的那条边。临界阻尼，落位不回弹。 */
 private const val LeadingStiffness = 260f
-private val LeadingDamping = 2f * 0.72f * sqrt(LeadingStiffness)
+private val LeadingDamping = 2f * sqrt(LeadingStiffness)
 
-/** 慢弹簧：落后那条边，拉伸感的来源。 */
+/** 慢弹簧：落后那条边，拉伸感的来源；同样不回弹，避免遮罩边缘弹过头。 */
 private const val TrailingStiffness = 165f
-private val TrailingDamping = 2f * 0.8f * sqrt(TrailingStiffness)
+private val TrailingDamping = 2f * sqrt(TrailingStiffness)
 
 /** 积分子步上限，保证显式积分在高刚度下不发散。 */
 private const val MaxStep = 1f / 240f

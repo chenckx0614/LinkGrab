@@ -26,7 +26,8 @@
 - **Compose 实际版本是 1.11.1**（不是 BOM 名义上的 1.8.2），靠 `app/build.gradle.kts` 的 `constraints {}` 钉住，别删、别为此换 BOM。
 - **许可证红线**：hyper_schedule 是 AGPL-3.0，代码一律不搬；可搬的只有 NexioUI / SoftGlass（Apache-2.0）。NexioUI 子集已内置 `com.haooz.nexioui`（3.4.12），主界面底栏就是它的 `BottomBar`，随材质档位换样式；底栏样式切换功能已删除，不要再加回来。
 - nexioui 控件从 `NexioTheme` + 全局 `NexioMaterial.level` 取值，两者在 `LinkGrabTheme` 里同步。
-- 底栏胶囊点按/翻页一律 `settleTo(..., stretch=false)`：pager 经过中间页会二次 settle，若按当前距离开橡皮筋会把胶囊拉成横穿底栏的长条；跟手拉伸只由拖动期 `onDrag(trailPx)` 提供。
+- 底栏胶囊点按/翻页一律 `settleTo(..., stretch=false)`：pager 经过中间页会二次 settle，若按当前距离开橡皮筋会把胶囊拉成横穿底栏的长条；跟手拉伸只由拖动期 `onDrag(trailPx)` 提供。`CapsuleSelector` 两条弹簧阻尼比固定 1.0（临界阻尼、不回弹），别调回 0.7x。
+- 更新日志按天展示：`rawRecentLogs` 记发布版本，`recentLogs` 按 date 分组，同一天只留最新版本并合并改动（见 UpdateLogScreen.kt）。
 - 页面转场对齐课程表参照：push 720ms / pop 480ms，下层页让位 28%；`IOSPageSurface` 遮罩时长同步。Navigation 2.8 自带返回处理器抢先消费预测返回事件，在导航根另注册 `rememberNavigationBack` 读不到手势进度（只出系统返回箭头），别重复尝试。
 - 下拉统一走 `ui/glass/NexioMenu.kt`（薄封装 nexioui `OverlayDropdownPopup`）；LinkGrab 只在根部提供 `LocalNexioRootDialogStates`，`NexioPopupHost` 必须同时画 root 和 local 两份列表，否则下拉永远不显示。
 
