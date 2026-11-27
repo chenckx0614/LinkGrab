@@ -53,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,10 +79,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.haooz.softglass.backdrop.backdrops.rememberCanvasBackdrop
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import com.linkgrab.app.ui.glass.LiquidGlassBackButton
-import com.linkgrab.app.ui.glass.LiquidGlassDropdownMenu
-import com.linkgrab.app.ui.glass.LiquidGlassDropdownMenuItem
-import com.linkgrab.app.ui.glass.LiquidGlassDropdownShadowPadding
+import com.linkgrab.app.ui.theme.IOS26BackButton
+import com.linkgrab.app.ui.glass.MenuIcon
+import com.linkgrab.app.ui.glass.NexioMenu
+import com.haooz.nexioui.dropdown.DropdownItem
+import com.haooz.nexioui.iconbutton.IconButton
 import com.linkgrab.app.ui.theme.IOS26IconSize
 import com.linkgrab.app.ui.theme.iosBackground
 import com.linkgrab.app.ui.theme.iosBlue
@@ -246,8 +248,7 @@ fun WebPageScreen(
     var pageTitle by remember { mutableStateOf("") }
     // 右上角菜单
     var menuVisible by remember { mutableStateOf(false) }
-    val menuFraction = remember { Animatable(0f) }
-    val menuExpandedOrAnimating by remember { derivedStateOf { menuVisible || menuFraction.value > 0.01f } }
+    var menuFraction by remember { mutableFloatStateOf(0f) }
     // 退出时的 WebView 截图：转场期间用它替代真 WebView 参与渲染
     var leavingSnapshot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -479,10 +480,7 @@ fun WebPageScreen(
                     .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LiquidGlassBackButton(
-                    onClick = { exitPage() },
-                    backdrop = null,
-                )
+                IOS26BackButton(onClick = { exitPage() })
                 Text(
                     pageTitle.ifBlank { "网页" },
                     fontSize = 17.sp,
@@ -814,92 +812,56 @@ fun WebPageScreen(
             }
         }
 
-        // 点菜单外部关闭：捕获全屏点击，铺在菜单下面
-        if (menuExpandedOrAnimating) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() },
-                    ) { menuVisible = false },
-            )
-        }
-
-        // ---- 菜单覆盖层：全屏、约束宽松，展开不撑动顶栏 ----
-        // 定位与 ResultScreen 同配方：top 减去菜单自带 24dp 阴影内边距，
-        // 收起态按钮中心正好与返回键中心同一条直线。
+        // ---- 菜单：玻璃面板从「更多」按钮位置长出来，定位和动画交给库 ----
         Box(
             Modifier
                 .matchParentSize()
-                .padding(
-                    top = (topInset + 8.dp - LiquidGlassDropdownShadowPadding).coerceAtLeast(0.dp),
-                ),
+                .padding(top = topInset + 8.dp, end = 16.dp),
             contentAlignment = Alignment.TopEnd,
         ) {
-            // 菜单自带 24dp 内边距：右缘想停在 16dp 处，需要向右补 8dp
-            Box(Modifier.offset(x = 8.dp)) {
-                LiquidGlassDropdownMenu(
-                    show = menuVisible,
-                    // 采样「打开菜单那一刻的页面截图」，不采样活 WebView：
-                    // 玻璃里是真的页面模糊，网页自身完全不受影响（不闪、不缺块）
-                    backdrop = menuBackdrop,
-                    fraction = menuFraction,
-                    triggerIcon = Icons.Default.MoreVert,
-                    triggerContentDescription = "更多",
-                    onDismiss = { menuVisible = false },
-                    onExpand = {
-                        captureMenuShadow()
-                        menuVisible = true
-                    },
-                ) {
-                    LiquidGlassDropdownMenuItem(
-                        text = "刷新",
-                        onClick = {
-                            menuVisible = false
-                            webView?.reload()
-                        },
-                        icon = {
-                            Icon(
-                                Icons.Default.Refresh,
-                                contentDescription = null,
-                                tint = iosLabel(),
-                                modifier = Modifier.size(IOS26IconSize.MenuItem),
-                            )
-                        },
+            NexioMenu(
+                show = menuVisible,
+                onDismiss = { menuVisible = false },
+                // 采样「打开菜单那一刻的页面截图」，不采样活 WebView：
+                // 玻璃里是真的页面模糊，网页自身完全不受影响（不闪、不缺块）
+                backdrop = menuBackdrop,
+                onFractionChange = { menuFraction = it },
+                        fadeTrigger = true,
+                items = buildList {
+                    add(
+                        DropdownItem(
+                            text = "刷新",
+                            icon = { MenuIcon(Icons.Default.Refresh, iosLabel()) },
+                            onClick = { webView?.reload() },
+                        ),
                     )
-                    LiquidGlassDropdownMenuItem(
-                        text = "使用浏览器打开",
-                        onClick = {
-                            menuVisible = false
-                            openInBrowser()
-                        },
-                        icon = {
-                            Icon(
-                                Icons.Default.OpenInBrowser,
-                                contentDescription = null,
-                                tint = iosLabel(),
-                                modifier = Modifier.size(IOS26IconSize.MenuItem),
-                            )
-                        },
+                    add(
+                        DropdownItem(
+                            text = "使用浏览器打开",
+                            icon = { MenuIcon(Icons.Default.OpenInBrowser, iosLabel()) },
+                            onClick = { openInBrowser() },
+                        ),
                     )
-                    LiquidGlassDropdownMenuItem(
-                        text = "页面诊断",
-                        onClick = {
-                            menuVisible = false
-                            runDiagnostics()
-                        },
-                        icon = {
-                            Icon(
-                                Icons.Default.BugReport,
-                                contentDescription = null,
-                                tint = iosLabel(),
-                                modifier = Modifier.size(IOS26IconSize.MenuItem),
-                            )
-                        },
+                    add(
+                        DropdownItem(
+                            text = "页面诊断",
+                            icon = { MenuIcon(Icons.Default.BugReport, iosLabel()) },
+                            onClick = { runDiagnostics() },
+                        ),
                     )
-                }
-            }
+                },
+                trigger = {
+                    IconButton(
+                        icon = Icons.Default.MoreVert,
+                        contentDescription = "更多",
+                        onClick = {
+                            captureMenuShadow()
+                            menuVisible = true
+                        },
+                        backdrop = menuBackdrop,
+                    )
+                },
+            )
         }
 
         // ---- 页面诊断面板：网页自己报的视口/文档尺寸，截图即可定位显示不全 ----

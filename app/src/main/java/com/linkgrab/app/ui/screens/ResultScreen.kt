@@ -145,10 +145,11 @@ import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.linkgrab.app.R
 import com.linkgrab.app.data.model.MediaResult
 import com.linkgrab.app.data.model.MediaType
-import com.linkgrab.app.ui.glass.LiquidGlassBackButton
-import com.linkgrab.app.ui.glass.LiquidGlassDropdownMenu
-import com.linkgrab.app.ui.glass.LiquidGlassDropdownMenuItem
-import com.linkgrab.app.ui.glass.LiquidGlassDropdownShadowPadding
+import com.linkgrab.app.ui.glass.MenuIcon
+import com.linkgrab.app.ui.glass.NexioMenu
+import com.linkgrab.app.ui.glass.IosChevronLeft
+import com.haooz.nexioui.dropdown.DropdownItem
+import com.haooz.nexioui.iconbutton.IconButton
 import com.linkgrab.app.ui.theme.IOS26BlurHeader
 import com.linkgrab.app.ui.theme.IOS26Button
 import com.linkgrab.app.ui.theme.pageHeaderHeight
@@ -199,11 +200,11 @@ fun ResultScreen(
     }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedImages by remember { mutableStateOf(setOf<Int>()) }
-    // 右上角菜单（液态玻璃容器变换：42dp 圆按钮 ↔ 200dp 面板）
+    // 右上角菜单（玻璃面板从「更多」按钮位置长出来，位置和动画都交给库算）
     var showMenu by remember { mutableStateOf(false) }
-    val menuFraction = remember { Animatable(0f) }
+    var menuFraction by remember { mutableFloatStateOf(0f) }
     // 展开态 or 正在收起的动画中：两者都要保持 backdrop 录制层挂载
-    val menuVisible = showMenu || menuFraction.value > 0.01f
+    val menuVisible = showMenu || menuFraction > 0.01f
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     // 保存清晰度选择（视频）：默认记住上次选的档位（按 label 匹配，比下标
     // 可靠——不同视频的档位数量不一样），没记住过就用最高档。
@@ -404,90 +405,68 @@ fun ResultScreen(
                     else { player?.pause(); onBack() }
                 },
             )
-            // 右上角菜单：与历史记录同一套液态玻璃容器变换
+            // 右上角菜单：与历史记录同一个控件（玻璃面板从按钮位置长出来）
             if (result?.type == MediaType.IMAGE && result.images.size > 1) {
-                if (menuVisible) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() },
-                            ) { showMenu = false },
-                    )
-                }
+                // 吸顶栏右侧：栏高 52dp、按钮 42dp → 顶边内缩 5dp；右缘与栏内边距 20dp 对齐
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .padding(top = (topInset + 5.dp - LiquidGlassDropdownShadowPadding).coerceAtLeast(0.dp))
-                        // 吸顶栏水平内边距 20dp，菜单自带 24dp，补 4dp 对齐右缘
-                        .offset(x = 4.dp),
+                        .padding(top = topInset + 5.dp, end = 20.dp),
                     contentAlignment = Alignment.TopEnd,
                 ) {
-                    LiquidGlassDropdownMenu(
+                    NexioMenu(
                         show = showMenu,
-                        backdrop = headerBackdrop,
-                        fraction = menuFraction,
                         onDismiss = { showMenu = false },
-                        triggerIcon = Icons.Default.MoreVert,
-                        triggerContentDescription = "更多",
-                        onExpand = { showMenu = true },
-                    ) {
-                        if (selectionMode) {
-                            LiquidGlassDropdownMenuItem(
-                                text = if (selectedImages.size == result.images.size) "取消全选" else "全选",
-                                onClick = {
-                                    showMenu = false
-                                    selectedImages = if (selectedImages.size == result.images.size) {
-                                        emptySet()
-                                    } else {
-                                        result.images.indices.toSet()
-                                    }
-                                },
-                                icon = {
-                                    Icon(
-                                        Icons.Default.SelectAll,
-                                        contentDescription = null,
-                                        tint = iosLabel(),
-                                        modifier = Modifier.size(IOS26IconSize.MenuItem),
-                                    )
-                                },
+                        backdrop = headerBackdrop,
+                        onFractionChange = { menuFraction = it },
+                        fadeTrigger = true,
+                        items = buildList {
+                            if (selectionMode) {
+                                add(
+                                    DropdownItem(
+                                        text = if (selectedImages.size == result.images.size) "取消全选" else "全选",
+                                        icon = { MenuIcon(Icons.Default.SelectAll, iosLabel()) },
+                                        onClick = {
+                                            selectedImages = if (selectedImages.size == result.images.size) {
+                                                emptySet()
+                                            } else {
+                                                result.images.indices.toSet()
+                                            }
+                                        },
+                                    ),
+                                )
+                                add(
+                                    DropdownItem(
+                                        text = "完成",
+                                        icon = { MenuIcon(Icons.Default.Check, iosLabel()) },
+                                        onClick = {
+                                            selectionMode = false
+                                            selectedImages = emptySet()
+                                        },
+                                    ),
+                                )
+                            } else {
+                                add(
+                                    DropdownItem(
+                                        text = "选择",
+                                        icon = { MenuIcon(Icons.Default.Checklist, iosLabel()) },
+                                        onClick = {
+                                            selectionMode = true
+                                            selectedImages = emptySet()
+                                        },
+                                    ),
+                                )
+                            }
+                        },
+                        trigger = {
+                            IconButton(
+                                icon = Icons.Default.MoreVert,
+                                contentDescription = "更多",
+                                onClick = { showMenu = true },
+                                backdrop = headerBackdrop,
                             )
-                            LiquidGlassDropdownMenuItem(
-                                text = "完成",
-                                onClick = {
-                                    showMenu = false
-                                    selectionMode = false
-                                    selectedImages = emptySet()
-                                },
-                                icon = {
-                                    Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = iosLabel(),
-                                        modifier = Modifier.size(IOS26IconSize.MenuItem),
-                                    )
-                                },
-                            )
-                        } else {
-                            LiquidGlassDropdownMenuItem(
-                                text = "选择",
-                                onClick = {
-                                    showMenu = false
-                                    selectionMode = true
-                                    selectedImages = emptySet()
-                                },
-                                icon = {
-                                    Icon(
-                                        Icons.Default.Checklist,
-                                        contentDescription = null,
-                                        tint = iosLabel(),
-                                        modifier = Modifier.size(IOS26IconSize.MenuItem),
-                                    )
-                                },
-                            )
-                        }
-                    }
+                        },
+                    )
                 }
             }
         }
@@ -1480,11 +1459,13 @@ private fun ImagePreviewOverlay(
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LiquidGlassBackButton(
+                    IconButton(
                         onClick = { close() },
                         backdrop = previewBackdrop,
-                        buttonSize = 42.dp,
-                        darkBackground = true,
+                        icon = IosChevronLeft,
+                        contentDescription = "返回",
+                        // 预览是深色底，箭头固定在白
+                        iconTint = Color.White.copy(alpha = 0.92f),
                     )
                     Column(
                         modifier = Modifier.weight(1f).padding(horizontal = 14.dp),

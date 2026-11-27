@@ -2,15 +2,31 @@ package com.linkgrab.app
 
 import android.content.ClipboardManager
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.OnBackCompletedFallback
+import androidx.navigationevent.OnBackInvokedDefaultInput
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import com.haooz.nexioui.navigationback.LocalNexioPredictiveBackEnabled
+import com.haooz.nexioui.overlaydialog.LocalNexioRootDialogStates
+import com.haooz.nexioui.overlaydialog.NexioDialogEntry
+import com.haooz.nexioui.overlaydialog.NexioPopupHost
 import com.linkgrab.app.ui.navigation.AppNavigation
 import com.linkgrab.app.ui.navigation.Screen
 import com.linkgrab.app.ui.theme.LinkGrabTheme
@@ -28,9 +44,26 @@ class MainActivity : ComponentActivity() {
     /** 待跳转的路由（桌面快捷方式 / 小组件用 `linkgrab://history` 之类）。 */
     private val pendingRoute = mutableStateOf<String?>(null)
 
+    /**
+     * 返回事件分发器：nexioui 的弹层（下拉菜单）靠它接系统返回与预测性返回手势。
+     *
+     * activity 1.9.3 还没实现 [NavigationEventDispatcherOwner]，只能自己搭一份：
+     * 33+ 把系统的 OnBackInvokedDispatcher 接进来（这样手势进度能喂给弹层做跟手动画），
+     * 没有弹层消费时落到 [onBackPressedDispatcher]，页面里的 BackHandler 照旧生效。
+     */
+    private val navEventOwner: NavigationEventDispatcherOwner = object : NavigationEventDispatcherOwner {
+        override val navigationEventDispatcher: NavigationEventDispatcher =
+            NavigationEventDispatcher(OnBackCompletedFallback { onBackPressedDispatcher.onBackPressed() })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            navEventOwner.navigationEventDispatcher.addInput(
+                OnBackInvokedDefaultInput(window.onBackInvokedDispatcher),
+            )
+        }
         handleIntent(intent)
 
         setContent {
@@ -48,12 +81,26 @@ class MainActivity : ComponentActivity() {
             }
 
             LinkGrabTheme(colorMode = colorMode, material = material) {
-                AppNavigation(
-                    viewModel = viewModel,
-                    initialShareText = shareText,
-                    initialRoute = route,
-                    onRouteConsumed = { pendingRoute.value = null },
-                )
+                CompositionLocalProvider(
+                    LocalNavigationEventDispatcherOwner provides navEventOwner,
+                    // 13 以下没有预测性返回手势，弹层按普通返回处理
+                    LocalNexioPredictiveBackEnabled provides (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU),
+                ) {
+                // nexioui 的下拉面板不在原地画，而是挂进一个弹层列表，由宿主画在底栏之后。
+                // nexioui 的 Scaffold 会提供这个列表；LinkGrab 不用它的 Scaffold，这里自己给一份。
+                val popupStates = remember { mutableStateListOf<NexioDialogEntry>() }
+                CompositionLocalProvider(LocalNexioRootDialogStates provides popupStates) {
+                    Box(Modifier.fillMaxSize()) {
+                        AppNavigation(
+                            viewModel = viewModel,
+                            initialShareText = shareText,
+                            initialRoute = route,
+                            onRouteConsumed = { pendingRoute.value = null },
+                        )
+                        NexioPopupHost()
+                    }
+                }
+                }
             }
         }
     }

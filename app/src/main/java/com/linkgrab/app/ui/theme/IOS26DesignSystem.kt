@@ -44,6 +44,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -78,8 +79,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
-import com.linkgrab.app.ui.glass.InteractiveHighlight
-import com.linkgrab.app.ui.glass.computeLiquidDragTransform
+import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.internal.computeDragTransform
 import kotlinx.coroutines.delay
 import kotlin.math.absoluteValue
 import androidx.compose.ui.platform.LocalDensity
@@ -296,9 +297,10 @@ fun IOS26Button(
         modifier = modifier
             .graphicsLayer {
                 clip = false
-                val drag = computeLiquidDragTransform(
+                val drag = computeDragTransform(
                     width = size.width,
                     height = size.height,
+                    fraction = 0f,
                     pressProgress = interactiveHighlight.pressProgress,
                     offset = interactiveHighlight.offset,
                     density = this,
@@ -352,9 +354,10 @@ fun IOS26OutlinedButton(
         modifier = modifier
             .graphicsLayer {
                 clip = false
-                val drag = computeLiquidDragTransform(
+                val drag = computeDragTransform(
                     width = size.width,
                     height = size.height,
+                    fraction = 0f,
                     pressProgress = interactiveHighlight.pressProgress,
                     offset = interactiveHighlight.offset,
                     density = this,
@@ -831,6 +834,14 @@ fun rememberBackdropLayerActive(scrolled: Boolean): Boolean {
 val LocalPageListState = staticCompositionLocalOf<LazyListState?> { null }
 
 /**
+ * 本页的玻璃采样层。
+ *
+ * 列表项里的控件（比如设置行上的下拉）够不到 [IOS26StickyPage] 的 `overlay` 参数，
+ * 又需要一块玻璃采样层，从这里拿。
+ */
+val LocalPageBackdrop = staticCompositionLocalOf<GlassBackdrop?> { null }
+
+/**
  * 带吸顶栏的列表页。
  *
  * 内容（页面底色 + 列表）录进一个采样层，吸顶栏从它取样；吸顶栏和浮层都画在这一层之外，
@@ -868,7 +879,10 @@ fun IOS26StickyPage(
     val glassOn = glassRecordingActive()
     val layerActive = glassOn && rememberBackdropLayerActive(scrolled || recordBackdrop)
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    CompositionLocalProvider(LocalPageListState provides listState) {
+    CompositionLocalProvider(
+        LocalPageListState provides listState,
+        LocalPageBackdrop provides backdrop,
+    ) {
         Box(modifier.fillMaxSize()) {
             Box(
                 Modifier
@@ -908,7 +922,7 @@ fun IOS26StickyPage(
 
 /**
  * 顶栏返回按钮：圆形玻璃（采样页面 [backdrop]），按压生长 + 沿拖动方向拉伸。
- * [backdrop] 为 null 时退回半透明实色。
+ * [backdrop] 为 null 时退回半透明实色圆钮。
  */
 @Composable
 fun IOS26BackButton(
@@ -916,9 +930,37 @@ fun IOS26BackButton(
     modifier: Modifier = Modifier,
     backdrop: GlassBackdrop? = null,
 ) {
-    com.linkgrab.app.ui.glass.LiquidGlassBackButton(
-        onClick = onClick,
-        backdrop = backdrop,
-        modifier = modifier,
-    )
+    if (backdrop != null) {
+        com.haooz.nexioui.iconbutton.IconButton(
+            onClick = onClick,
+            backdrop = backdrop,
+            icon = com.linkgrab.app.ui.glass.IosChevronLeft,
+            contentDescription = "返回",
+            modifier = modifier,
+        )
+        return
+    }
+    val light = !isInDarkTheme()
+    val container = if (light) Color(0xFFFAFAFA).copy(alpha = 0.76f) else Color(0xFF242424).copy(alpha = 0.84f)
+    val tint = if (light) Color.Black.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.85f)
+    Box(
+        modifier = modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(container)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = com.linkgrab.app.ui.glass.IosChevronLeft,
+            contentDescription = "返回",
+            tint = tint,
+            modifier = Modifier.size(24.dp),
+        )
+    }
 }

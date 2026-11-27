@@ -250,10 +250,6 @@ fun BottomBar(
                 leftLimit = { padPx..(pillPx - padPx - selectorWidthPx) },
             )
         }
-        val settleToSlot: (Int) -> Unit = { index ->
-            val target = slotLeft(index.toFloat())
-            capsule.settleTo(target, forward = target > capsule.leftPx)
-        }
         val indexAtCapsule: () -> Int = {
             val raw = if (isLtr) {
                 (capsule.centerPx - padPx) / tabWidthPx - 0.5f
@@ -261,6 +257,14 @@ fun BottomBar(
                 (pillPx - padPx - capsule.centerPx) / tabWidthPx - 0.5f
             }
             raw.fastRoundToInt().fastCoerceIn(0, itemCount - 1)
+        }
+
+        val settleToSlot: (Int) -> Unit = { index ->
+            val target = slotLeft(index.toFloat())
+            // 点按/翻页只做整体平移，不拉橡皮筋：跨格时快边先到会把胶囊撑成一长条；
+            // 而且 pager 经过中间页时会再触发一次 settle，单看当前距离判断拉伸照样会撑开。
+            // 跟手的拉伸质感由拖动期的 onDrag(trailPx) 提供，松手后两条边同速收拢。
+            capsule.settleTo(target, forward = target > capsule.leftPx, stretch = false)
         }
 
         LaunchedEffect(capsule) {

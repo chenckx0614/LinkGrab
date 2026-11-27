@@ -65,14 +65,19 @@ class CapsuleSelector(
      * 收尾 / 切换：两条边分别用快慢弹簧追目标。
      *
      * @param forward 目标在胶囊当前所在位置的右侧（几何方向，与 RTL 无关）。
+     * @param stretch 是否让落后果橡皮筋那样被拉开。跨好几格（比如直接从第一格点到最后一格）
+     *   时关掉：距离太远，拉伸会把胶囊拉成一长条横穿底栏，看着像坏了。
      */
-    fun settleTo(leftPx: Float, forward: Boolean) {
+    fun settleTo(leftPx: Float, forward: Boolean, stretch: Boolean = true) {
         val targetLeft = leftPx.coerceIn(leftLimit())
         val targetRight = targetLeft + widthPx
         if (targetLeft == left.target && targetRight == right.target) return
 
         // 快边先到、慢边后到 —— 宽度中途被撑开再收回，橡皮筋感就是这两条线速度差造出来的
-        if (forward) {
+        if (!stretch) {
+            left.useLeading()
+            right.useLeading()
+        } else if (forward) {
             right.useLeading()
             left.useTrailing()
         } else {

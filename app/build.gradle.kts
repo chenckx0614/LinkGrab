@@ -16,8 +16,8 @@ android {
         applicationId = "com.linkgrab.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 405
-        versionName = "3.4.12"
+        versionCode = 407
+        versionName = "3.4.14"
     }
 
     // 永久签名：密钥在 app/linkgrab-sign.jks（已 gitignore），密码在 local.properties
@@ -125,6 +125,9 @@ dependencies {
 
     // Navigation
     implementation(libs.androidx.navigation.compose)
+    // nexioui 的返回手势状态（下拉面板的返回键 / 预测性返回）依赖它；
+    // 选 1.0.2 是因为它只传递依赖 compose runtime，不会把 activity / lifecycle 等升上去
+    implementation("androidx.navigationevent:navigationevent-compose:1.0.2")
 
     // Coil (Image Loading)
     implementation(libs.coil.compose)

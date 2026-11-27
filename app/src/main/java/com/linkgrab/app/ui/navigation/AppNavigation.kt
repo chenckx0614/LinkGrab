@@ -212,28 +212,28 @@ private val guideFinishEnter: EnterTransition =
 
 /**
  * 二级页转场（覆盖式）：
- * - push：新页从右滑入盖住旧页；旧页被推着左移 24% 屏宽，同时套上暗化遮罩
+ * - push：新页从右滑入盖住旧页；旧页被推着左移 28% 屏宽，同时套上暗化遮罩
  *   （见 [IOSPageSurface]）——位移给「推进」的层次感。
  * - pop：上层页滑出右侧，下层页从让位处滑回原位、遮罩同步恢复。
  *
  * 转场窗口内底栏的采样层已摘除（见 transitioning），WebView 已延迟挂载（GameScreen）。
  */
 
-/** Nexio 式次级页：新页覆盖、下层让位 24%，返回更快。 */
+/** Nexio 式次级页：新页覆盖、下层让位 28%，进出都比上一版慢一档。 */
 private val hyperPushEnter: EnterTransition = slideInHorizontally(
-    animationSpec = tween(600, easing = hyperEnterEasing),
+    animationSpec = tween(720, easing = hyperEnterEasing),
     initialOffsetX = { it },
 )
 private val hyperPushExit: ExitTransition = slideOutHorizontally(
-    animationSpec = tween(600, easing = hyperEnterEasing),
-    targetOffsetX = { -(it * 24 / 100) },
+    animationSpec = tween(720, easing = hyperEnterEasing),
+    targetOffsetX = { -(it * 28 / 100) },
 )
 private val hyperPopEnter: EnterTransition = slideInHorizontally(
-    animationSpec = tween(320, easing = hyperExitEasing),
-    initialOffsetX = { -(it * 24 / 100) },
+    animationSpec = tween(480, easing = hyperExitEasing),
+    initialOffsetX = { -(it * 28 / 100) },
 )
 private val hyperPopExit: ExitTransition = slideOutHorizontally(
-    animationSpec = tween(320, easing = hyperExitEasing),
+    animationSpec = tween(480, easing = hyperExitEasing),
     targetOffsetX = { it },
 )
 
@@ -278,7 +278,7 @@ private fun IOSPageSurface(content: @Composable () -> Unit) {
     LaunchedEffect(target) {
         lastTarget = target
         if (cover.value != target) {
-            val duration = if (target == 1f) 600 else 320
+            val duration = if (target == 1f) 720 else 480
             val easing = if (target == 1f) hyperEnterEasing else hyperExitEasing
             cover.animateTo(target, tween(duration, easing = easing))
         }

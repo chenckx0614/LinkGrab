@@ -24,10 +24,16 @@
 - 四档材质 `GlassMaterialLevel`（SOFT 柔光 / LIQUID 液态 / FROSTED 清透磨砂 / NONE 无材质），设置键 `material` 0~3；材质档位必须进 `remember` key。
 - 每块玻璃的 shader key 必须独占（库按 key 全进程共享 RuntimeShader，共用会串尺寸/圆角），用胶水层键池。
 - **Compose 实际版本是 1.11.1**（不是 BOM 名义上的 1.8.2），靠 `app/build.gradle.kts` 的 `constraints {}` 钉住，别删、别为此换 BOM。
+- **许可证红线**：hyper_schedule 是 AGPL-3.0，代码一律不搬；可搬的只有 NexioUI / SoftGlass（Apache-2.0）。NexioUI 子集已内置 `com.haooz.nexioui`（3.4.12），主界面底栏就是它的 `BottomBar`，随材质档位换样式；底栏样式切换功能已删除，不要再加回来。
+- nexioui 控件从 `NexioTheme` + 全局 `NexioMaterial.level` 取值，两者在 `LinkGrabTheme` 里同步。
+- 底栏胶囊点按/翻页一律 `settleTo(..., stretch=false)`：pager 经过中间页会二次 settle，若按当前距离开橡皮筋会把胶囊拉成横穿底栏的长条；跟手拉伸只由拖动期 `onDrag(trailPx)` 提供。
+- 页面转场对齐课程表参照：push 720ms / pop 480ms，下层页让位 28%；`IOSPageSurface` 遮罩时长同步。Navigation 2.8 自带返回处理器抢先消费预测返回事件，在导航根另注册 `rememberNavigationBack` 读不到手势进度（只出系统返回箭头），别重复尝试。
+- 下拉统一走 `ui/glass/NexioMenu.kt`（薄封装 nexioui `OverlayDropdownPopup`）；LinkGrab 只在根部提供 `LocalNexioRootDialogStates`，`NexioPopupHost` 必须同时画 root 和 local 两份列表，否则下拉永远不显示。
 
 ## 引导页（GuideScreen）
-- 四页推进式：欢迎「3」→ 解析（guide_parse.png）→ 历史记录（guide_history.png）→ 底栏样式选择。
-- 页间推进：旧页左移半屏渐隐 + 新页右滑入；完成时背景模糊 + 白纱展开 + 样式卡落位衔接真底栏（barEntryFrom Rect）。
+- 3.4.12 起是三页（欢迎「3」→ 解析 → 历史+「完成」），已无底栏样式选择页；「完成」按钮的 Rect 作底栏落位出发点。
+- 三页推进式：欢迎「3」→ 解析（guide_parse.png）→ 历史记录（guide_history.png）+「完成」。
+- 页间推进：旧页左移半屏渐隐 + 新页右滑入；完成时背景模糊 + 白纱展开，底栏从「完成」按钮位置落位（barEntryFrom Rect）。
 - guide_shown 语义：key 不存在（首次安装）才显示。
 
 ## 已知教训

@@ -1,12 +1,17 @@
 package com.linkgrab.app.ui.screens
 
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ColorFilter
+import com.linkgrab.app.ui.theme.LocalPageBackdrop
 import com.haooz.softglass.GlassMaterialLevel
-import com.linkgrab.app.ui.glass.GlassMaterialMenu
+import com.haooz.nexioui.dropdown.DropdownItem
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.basic.ArrowUpDown
+import com.linkgrab.app.ui.glass.MaterialMenu
+import com.linkgrab.app.ui.glass.NexioMenu
 import com.linkgrab.app.ui.glass.materialEntries
 import com.linkgrab.app.ui.glass.materialLabel
+import androidx.compose.runtime.mutableFloatStateOf
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -94,22 +99,13 @@ fun SettingsScreen(
     IOS26Canvas {
         // 底栏第 2 栏是「我的」，页面主标题跟着走；里面各段仍是设置项。
         var materialExpanded by remember { mutableStateOf(false) }
-        var materialAnchor by remember { mutableStateOf<Rect?>(null) }
+        // 菜单收起动画期间也继续录制，玻璃面板底下才有东西可采样
+        var materialFraction by remember { mutableFloatStateOf(0f) }
+        var modeFraction by remember { mutableFloatStateOf(0f) }
         IOS26StickyPage(
             title = "我的",
             bottomSpacing = bottomBarClearance(),
-            // 材质下拉展开时强制录制页面内容，玻璃面板底下才有东西可采样
-            recordBackdrop = materialExpanded,
-            overlay = { backdrop ->
-                GlassMaterialMenu(
-                    expanded = materialExpanded,
-                    onDismiss = { materialExpanded = false },
-                    backdrop = backdrop,
-                    anchor = materialAnchor,
-                    selected = material ?: GlassMaterialLevel.SOFT,
-                    onSelect = { viewModel.setMaterial(it) },
-                )
-            },
+            recordBackdrop = materialExpanded || materialFraction > 0.01f || modeFraction > 0.01f,
         ) {
             item { IOS26PageHeader("我的", "让 LinkGrab 更符合你的使用习惯。", topPadding = 0.dp) }
 
@@ -142,93 +138,77 @@ fun SettingsScreen(
             item {
                 SectionLabel("外观")
                 IOS26Panel(Modifier.fillMaxWidth()) {
-                    // 应用材质效果：一行入口 + 从这一行长出来的玻璃下拉（四档，见 GlassMaterialMenu）
+                    // 应用材质效果：一行入口 + 从这一行长出来的玻璃下拉（四档，见 MaterialMenu）
                     val materialHaptic = LocalHapticFeedback.current
-                    val materialChevron by animateFloatAsState(
-                        targetValue = if (materialExpanded) 90f else 0f,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
-                        label = "materialChevron",
-                    )
-                    IOS26ListRow(
-                        "应用材质效果",
-                        "底栏、按钮和菜单的玻璃质感",
-                        modifier = Modifier.onGloballyPositioned { materialAnchor = it.boundsInRoot() },
-                        onClick = {
-                            materialHaptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            materialExpanded = !materialExpanded
-                        },
+                    MaterialMenu(
+                        expanded = materialExpanded,
+                        onExpandedChange = { materialExpanded = it },
+                        selected = material ?: GlassMaterialLevel.SOFT,
+                        onSelect = { viewModel.setMaterial(it) },
+                        onFractionChange = { materialFraction = it },
                     ) {
-                        Text(
-                            materialLabel(material),
-                            color = iosSecondaryLabel(),
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
-                        )
-                        Icon(
-                            Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = iosDisclosureColor(),
-                            modifier = Modifier
-                                .size(IOS26IconSize.Disclosure)
-                                .rotate(materialChevron),
-                        )
+                        IOS26ListRow(
+                            "应用材质效果",
+                            "底栏、按钮和菜单的玻璃质感",
+                            onClick = {
+                                materialHaptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                materialExpanded = !materialExpanded
+                            },
+                        ) {
+                            Text(
+                                materialLabel(material),
+                                color = iosSecondaryLabel(),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                            )
+                            // 与库里下拉一致：上下小箭头，不用右向 chevron
+                            Image(
+                                imageVector = NexioIcons.Basic.ArrowUpDown,
+                                contentDescription = null,
+                                colorFilter = ColorFilter.tint(iosDisclosureColor()),
+                                modifier = Modifier.size(width = 10.dp, height = 16.dp),
+                            )
+                        }
                     }
                     // 深色模式：下载源同款下拉选择（点击展开、当前项打勾、选中即收起）
                     val modeName = when (colorMode) { 0 -> "跟随系统"; 2 -> "深色"; else -> "浅色" }
                     var modeExpanded by remember { mutableStateOf(false) }
                     val hapticFeedback = LocalHapticFeedback.current
-                    val modeChevron by animateFloatAsState(
-                        targetValue = if (modeExpanded) 90f else 0f,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
-                        label = "colorModeChevron",
-                    )
-                    IOS26ListRow(
-                        "深色模式",
-                        "控制应用的明暗外观",
-                        onClick = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            modeExpanded = !modeExpanded
+                    // 深色模式：和材质下拉同一套（从这一行长出来，当前项打勾）
+                    NexioMenu(
+                        show = modeExpanded,
+                        onDismiss = { modeExpanded = false },
+                        items = listOf(
+                            DropdownItem("跟随系统", selected = colorMode == 0, onClick = { viewModel.setColorMode(0) }),
+                            DropdownItem("浅色", selected = colorMode == 1, onClick = { viewModel.setColorMode(1) }),
+                            DropdownItem("深色", selected = colorMode == 2, onClick = { viewModel.setColorMode(2) }),
+                        ),
+                        backdrop = LocalPageBackdrop.current,
+                        onFractionChange = { modeFraction = it },
+                        trigger = {
+                            IOS26ListRow(
+                                "深色模式",
+                                "控制应用的明暗外观",
+                                onClick = {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                    modeExpanded = !modeExpanded
+                                },
+                            ) {
+                                Text(
+                                    modeName,
+                                    color = iosSecondaryLabel(),
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp,
+                                )
+                                Image(
+                                    imageVector = NexioIcons.Basic.ArrowUpDown,
+                                    contentDescription = null,
+                                    colorFilter = ColorFilter.tint(iosDisclosureColor()),
+                                    modifier = Modifier.size(width = 10.dp, height = 16.dp),
+                                )
+                            }
                         },
-                    ) {
-                        Text(
-                            modeName,
-                            color = iosSecondaryLabel(),
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
-                        )
-                        Icon(
-                            Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = iosDisclosureColor(),
-                            modifier = Modifier
-                                .size(IOS26IconSize.Disclosure)
-                                .rotate(modeChevron),
-                        )
-                    }
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = modeExpanded,
-                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)) +
-                            androidx.compose.animation.expandVertically(
-                                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
-                            ),
-                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) +
-                            androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(200)),
-                    ) {
-                        Column {
-                            ModeOptionRow("跟随系统", "自动适配系统的明暗设置", colorMode == 0) {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                viewModel.setColorMode(0); modeExpanded = false
-                            }
-                            ModeOptionRow("浅色", "始终使用浅色外观", colorMode == 1) {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                viewModel.setColorMode(1); modeExpanded = false
-                            }
-                            ModeOptionRow("深色", "始终使用深色外观", colorMode == 2) {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                viewModel.setColorMode(2); modeExpanded = false
-                            }
-                        }
-                    }
+                    )
                 }
             }
 
@@ -345,57 +325,4 @@ private fun SectionLabel(text: String) {
     )
 }
 
-/** 深色模式选项行：与更新设置的下载源选项同款（当前项蓝字 + 打蓝勾）。 */
-@Composable
-private fun ModeOptionRow(
-    name: String,
-    description: String,
-    selected: Boolean,
-    onSelect: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onSelect)
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                name,
-                fontSize = 17.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) iosBlue() else iosLabel(),
-                letterSpacing = (-0.2).sp,
-            )
-            Text(
-                description,
-                fontSize = 14.sp,
-                color = iosSecondaryLabel(),
-                modifier = Modifier.padding(top = 2.dp),
-                letterSpacing = (-0.1).sp,
-            )
-        }
-        // 固定 20dp 占位：勾弹性出现/缩回，行高不跳动
-        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = selected,
-                enter = androidx.compose.animation.scaleIn(
-                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 640f),
-                    initialScale = 0.4f,
-                ) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)),
-                exit = androidx.compose.animation.scaleOut(
-                    targetScale = 0.6f,
-                    animationSpec = androidx.compose.animation.core.tween(140),
-                ) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)),
-            ) {
-                Icon(
-                    Icons.Default.Check,
-                    contentDescription = "已选择",
-                    tint = iosBlue(),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-    }
-}
+

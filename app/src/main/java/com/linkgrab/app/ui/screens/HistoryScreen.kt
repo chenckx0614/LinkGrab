@@ -87,6 +87,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -140,10 +141,10 @@ import com.linkgrab.app.ui.theme.isInDarkTheme
 import com.linkgrab.app.ui.glass.GlassDialogDangerButton
 import com.linkgrab.app.ui.glass.GlassDialogSecondaryButton
 import com.linkgrab.app.ui.glass.IOS26GlassDialog
-import com.linkgrab.app.ui.glass.LiquidGlassDropdownMenu
-import com.linkgrab.app.ui.glass.LiquidGlassDropdownMenuItem
-import com.linkgrab.app.ui.glass.LiquidGlassDropdownShadowPadding
-import com.linkgrab.app.ui.glass.LiquidGlassCircleButton
+import com.linkgrab.app.ui.glass.MenuIcon
+import com.linkgrab.app.ui.glass.NexioMenu
+import com.haooz.nexioui.dropdown.DropdownItem
+import com.haooz.nexioui.iconbutton.IconButton
 import com.linkgrab.app.ui.theme.IOS26HeaderHeight
 import com.linkgrab.app.ui.theme.iosSecondaryLabel
 import com.linkgrab.app.ui.theme.iosTertiaryBackground
@@ -184,11 +185,11 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
     var detailItem by remember { mutableStateOf<HistoryItem?>(null) }
     // 每张卡片的窗口坐标（onGloballyPositioned 持续更新），点开时取当前值做形变起点
     val cardBounds = remember { mutableMapOf<Long, Rect>() }
-    // 右上角菜单（液态玻璃容器变换：42dp 圆按钮 ↔ 200dp 面板）
+    // 右上角菜单（玻璃面板从「更多」按钮位置长出来，位置和动画都交给库算）
     var showMenu by remember { mutableStateOf(false) }
-    val menuFraction = remember { Animatable(0f) }
+    var menuFraction by remember { mutableFloatStateOf(0f) }
     // 菜单玻璃要采样页面内容才有模糊：页面停在顶部时图层默认不录，这里强制录
-    val menuVisible = showMenu || menuFraction.value > 0.01f
+    val menuVisible = showMenu || menuFraction > 0.01f
 
     // Every dimension combines with AND; favorite-first sorting is stable.
     val query = searchQuery.trim()
@@ -236,30 +237,16 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
             spacedBy = 10.dp,
             recordBackdrop = menuVisible,
             overlay = { backdrop ->
-                // 点空白处收起菜单
-                if (menuVisible) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() },
-                            ) { showMenu = false },
-                    )
-                }
-                // 与吸顶栏里的按钮同一条基线：栏高 52dp、按钮 42dp → 顶边内缩 5dp。
-                // 菜单根 Box 自带 24dp 阴影内缩，这里先减掉再对齐到栏内。
+                // 吸顶栏右侧按钮组：与栏同一条基线（栏高 52dp、按钮 42dp → 顶边内缩 5dp），
+                // 右缘留 20dp 与栏内边距对齐。菜单面板的位置由库按这颗按钮算，不用手动补偿。
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .padding(top = (headerTopInset + 5.dp - LiquidGlassDropdownShadowPadding).coerceAtLeast(0.dp))
-                        // 栏的水平内边距是 20dp，菜单自带 24dp，补 4dp 让按钮右缘落在 20dp
-                        .offset(x = 4.dp),
+                        .padding(top = headerTopInset + 5.dp, end = 20.dp),
                     contentAlignment = Alignment.TopEnd,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        // 搜索玻璃圆钮：与菜单触发钮同尺寸同材质同按压手感
-                        LiquidGlassCircleButton(
+                        IconButton(
                             icon = if (searchMode) Icons.Default.Close else Icons.Default.Search,
                             contentDescription = if (searchMode) "关闭搜索" else "搜索",
                             onClick = {
@@ -267,92 +254,75 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                                 if (!searchMode) searchQuery = ""
                             },
                             backdrop = backdrop,
-                            // 菜单触发钮左缘内缩 24dp，右移 12dp 让两个圆的间距是 12dp
-                            modifier = Modifier
-                                .padding(LiquidGlassDropdownShadowPadding)
-                                .offset(x = 12.dp),
+                            modifier = Modifier.padding(end = 12.dp),
                         )
-                        LiquidGlassDropdownMenu(
-                        show = showMenu,
-                        backdrop = backdrop,
-                        fraction = menuFraction,
-                        onDismiss = { showMenu = false },
-                        triggerIcon = Icons.Default.MoreVert,
-                        triggerContentDescription = "更多",
-                        onExpand = { showMenu = true },
-                    ) {
-                        if (selectionMode) {
-                            LiquidGlassDropdownMenuItem(
-                                text = if (visibleSelected.size == filtered.size) "取消全选" else "全选",
-                                onClick = {
-                                    showMenu = false
-                                    selected = if (visibleSelected.size == filtered.size) emptySet()
-                                    else filtered.map { it.id }.toSet()
-                                },
-                                icon = {
-                                    Icon(
-                                        Icons.Default.SelectAll,
-                                        contentDescription = null,
-                                        tint = iosLabel(),
-                                        modifier = Modifier.size(IOS26IconSize.MenuItem),
+                        NexioMenu(
+                            show = showMenu,
+                            onDismiss = { showMenu = false },
+                            backdrop = backdrop,
+                            onFractionChange = { menuFraction = it },
+                        fadeTrigger = true,
+                            items = buildList {
+                                if (selectionMode) {
+                                    add(
+                                        DropdownItem(
+                                            text = if (visibleSelected.size == filtered.size) "取消全选" else "全选",
+                                            icon = { MenuIcon(Icons.Default.SelectAll, iosLabel()) },
+                                            onClick = {
+                                                selected = if (visibleSelected.size == filtered.size) emptySet()
+                                                else filtered.map { it.id }.toSet()
+                                            },
+                                        ),
                                     )
-                                },
-                            )
-                            if (visibleSelected.isNotEmpty()) {
-                                val favTargets = filtered.filter { it.id in visibleSelected }
-                                val makeFav = favTargets.any { !it.favorite }
-                                LiquidGlassDropdownMenuItem(
-                                    text = if (makeFav) "收藏(${visibleSelected.size})" else "取消收藏(${visibleSelected.size})",
-                                    onClick = {
-                                        showMenu = false
-                                        favTargets.forEach {
-                                            viewModel.toggleFavorite(it.id, makeFav)
-                                        }
-                                    },
-                                    icon = {
-                                        Icon(
-                                            if (makeFav) Icons.Default.Star else Icons.Outlined.StarOutline,
-                                            contentDescription = null,
-                                            tint = iosLabel(),
-                                            modifier = Modifier.size(IOS26IconSize.MenuItem),
+                                    if (visibleSelected.isNotEmpty()) {
+                                        val favTargets = filtered.filter { it.id in visibleSelected }
+                                        val makeFav = favTargets.any { !it.favorite }
+                                        add(
+                                            DropdownItem(
+                                                text = if (makeFav) "收藏(${visibleSelected.size})" else "取消收藏(${visibleSelected.size})",
+                                                icon = {
+                                                    MenuIcon(
+                                                        if (makeFav) Icons.Default.Star else Icons.Outlined.StarOutline,
+                                                        iosLabel(),
+                                                    )
+                                                },
+                                                onClick = {
+                                                    favTargets.forEach { viewModel.toggleFavorite(it.id, makeFav) }
+                                                },
+                                            ),
                                         )
-                                    },
-                                )
-                                LiquidGlassDropdownMenuItem(
-                                    text = "删除(${visibleSelected.size})",
-                                    onClick = {
-                                        showMenu = false
-                                        pendingDelete = filtered.filter { it.id in visibleSelected }
-                                    },
-                                    icon = {
-                                        Icon(
-                                            Icons.Default.Delete,
-                                            contentDescription = null,
-                                            tint = IOSRed,
-                                            modifier = Modifier.size(IOS26IconSize.MenuItem),
+                                        add(
+                                            DropdownItem(
+                                                text = "删除(${visibleSelected.size})",
+                                                icon = { MenuIcon(Icons.Default.Delete, IOSRed) },
+                                                onClick = {
+                                                    pendingDelete = filtered.filter { it.id in visibleSelected }
+                                                },
+                                            ),
                                         )
-                                    },
-                                )
-                            }
-                        } else {
-                            LiquidGlassDropdownMenuItem(
-                                text = "选择",
-                                onClick = {
-                                    showMenu = false
-                                    selectionMode = true
-                                    selected = emptySet()
-                                },
-                                icon = {
-                                    Icon(
-                                        Icons.Default.Checklist,
-                                        contentDescription = null,
-                                        tint = iosLabel(),
-                                        modifier = Modifier.size(IOS26IconSize.MenuItem),
+                                    }
+                                } else {
+                                    add(
+                                        DropdownItem(
+                                            text = "选择",
+                                            icon = { MenuIcon(Icons.Default.Checklist, iosLabel()) },
+                                            onClick = {
+                                                selectionMode = true
+                                                selected = emptySet()
+                                            },
+                                        ),
                                     )
-                                },
-                            )
-                        }
-                    }
+                                }
+                            },
+                            trigger = {
+                                IconButton(
+                                    icon = Icons.Default.MoreVert,
+                                    contentDescription = "更多",
+                                    onClick = { showMenu = true },
+                                    backdrop = backdrop,
+                                )
+                            },
+                        )
                     }
                 }
             },
