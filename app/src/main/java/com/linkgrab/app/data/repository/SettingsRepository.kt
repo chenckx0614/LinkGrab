@@ -18,6 +18,7 @@ class SettingsRepository(private val context: Context) {
     companion object {
         private val COLOR_MODE_KEY = intPreferencesKey("color_mode")
         private val MATERIAL_KEY = intPreferencesKey("material")
+        private val MONET_KEY = intPreferencesKey("monet_color")
         private val LIVE_UPDATES_KEY = intPreferencesKey("live_updates")
         private val GUIDE_SHOWN_KEY = intPreferencesKey("guide_shown")
         private val AUTO_CHECK_UPDATE_KEY = intPreferencesKey("auto_check_update")
@@ -40,6 +41,11 @@ class SettingsRepository(private val context: Context) {
     /** 玻璃材质档，默认柔光。旧的主题键（visual_style）不再读取：两套界面已并成一套。 */
     val material: Flow<GlassMaterialLevel> = context.dataStore.data.map { preferences ->
         storedToMaterial(preferences[MATERIAL_KEY] ?: 0)
+    }
+
+    /** 莫奈取色：用系统壁纸主色当按钮/开关的强调色，默认关。 */
+    val monetColor: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[MONET_KEY] == 1
     }
 
     val liveUpdatesEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
@@ -92,6 +98,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setMaterial(level: GlassMaterialLevel) {
         context.dataStore.edit { preferences ->
             preferences[MATERIAL_KEY] = materialToStored(level)
+        }
+    }
+
+    suspend fun setMonetColor(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[MONET_KEY] = if (enabled) 1 else 0
         }
     }
 

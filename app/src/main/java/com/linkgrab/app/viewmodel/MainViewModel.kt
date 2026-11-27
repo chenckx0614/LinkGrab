@@ -71,6 +71,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** 玻璃材质档；设置读出来之前是 null，主题先按柔光档画。 */
     private val _material = MutableStateFlow<GlassMaterialLevel?>(null)
     val material: StateFlow<GlassMaterialLevel?> = _material.asStateFlow()
+    private val _monetColor = MutableStateFlow(false)
+    val monetColor: StateFlow<Boolean> = _monetColor.asStateFlow()
 
     private val _downloadState = MutableStateFlow<DownloadState>(DownloadState.Idle)
     val downloadState: StateFlow<DownloadState> = _downloadState.asStateFlow()
@@ -226,6 +228,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             settingsRepository.material.collect { _material.value = it }
         }
         viewModelScope.launch {
+            settingsRepository.monetColor.collect { _monetColor.value = it }
+        }
+        viewModelScope.launch {
             settingsRepository.liveUpdatesEnabled.collect { _liveUpdatesEnabled.value = it }
         }
         viewModelScope.launch {
@@ -263,6 +268,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 // 主题先落到 UI，再撤掉启动遮挡，避免重启时闪一帧默认类 iOS。
                 _material.value = settingsRepository.material.first()
                 _colorMode.value = settingsRepository.colorMode.first()
+                _monetColor.value = settingsRepository.monetColor.first()
                 // 只在第一次安装（本地无任何记录）时展示欢迎页
                 _guideShown.value = !it
                 _dataLoaded.value = true
@@ -289,6 +295,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMaterial(level: GlassMaterialLevel) {
         viewModelScope.launch { settingsRepository.setMaterial(level) }
+    }
+
+    fun setMonetColor(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setMonetColor(enabled) }
     }
 
     fun setAutoCheckUpdate(enabled: Boolean) {

@@ -93,6 +93,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val colorMode by viewModel.colorMode.collectAsState()
     val material by viewModel.material.collectAsState()
+    val monetColor by viewModel.monetColor.collectAsState()
     val liveUpdates by viewModel.liveUpdatesEnabled.collectAsState()
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) viewModel.toggleLiveUpdates(true) }
 
@@ -209,6 +210,13 @@ fun SettingsScreen(
                             }
                         },
                     )
+                    IOS26Divider(Modifier.padding(vertical = 4.dp))
+                    IOS26ListRow(
+                        "莫奈取色",
+                        "按钮和开关取系统壁纸的颜色",
+                    ) {
+                        IOS26Switch(checked = monetColor, onCheckedChange = { viewModel.setMonetColor(it) })
+                    }
                 }
             }
 

@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import com.haooz.softglass.GlassMaterialLevel
@@ -33,6 +34,7 @@ val LocalColorMode = compositionLocalOf { 0 }
 fun LinkGrabTheme(
     colorMode: Int = 0,
     material: GlassMaterialLevel? = null,
+    monetColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val view = LocalView.current
@@ -49,7 +51,9 @@ fun LinkGrabTheme(
         }
     }
 
-    val colorScheme = linkGrabUiColors(isDark)
+    // 莫奈取色只换强调色；深浅两套方案用同一个强调色，控件不会在深色下反色。
+    val monetAccent = rememberMonetAccent(monetColor)
+    val colorScheme = linkGrabUiColors(isDark, monetAccent ?: Color(0xFF3482FF))
     // 搬入的 nexioui 控件（底栏）从它自己的全局入口读主题与材质档位，这里同步一次
     val resolvedLevel = material ?: GlassMaterialLevel.SOFT
     SideEffect {

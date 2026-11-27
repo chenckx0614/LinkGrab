@@ -5,6 +5,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.core.CubicBezierEasing
@@ -72,6 +73,7 @@ import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -683,10 +685,15 @@ fun AppNavigation(
                             alpha = barAlpha.value * (1f - dockHidden)
                         }
                 ) {
-                // 选中项由 pager 当前页决定（手指拖 pager 时也会同步到这一帧）。
-                val selectedIndex = mainPagerState.currentPage
+                // 点底栏翻页期间锁定目标页：直接读 currentPage 时，跨格动画经过中间页
+                // 会先 settle 到「我的」再 settle 到目标，胶囊看着像绕了一圈。
+                // 手指拖 pager 时没有翻页任务，仍按当前页 1:1 跟手。
+                var tabTarget by remember { mutableIntStateOf(mainPagerState.currentPage) }
+                var tabJob by remember { mutableStateOf<Job?>(null) }
+                val selectedIndex = if (tabJob?.isActive == true) tabTarget else mainPagerState.currentPage
                 val onTabSelected: (Int) -> Unit = { index ->
-                    pagerScope.launch { mainPagerState.animateMainTabTo(index) }
+                    tabTarget = index
+                    tabJob = pagerScope.launch { mainPagerState.animateMainTabTo(index) }
                 }
                 // 悬浮胶囊自己居中，这里只留底部安全距离
                 LinkGrabBottomBar(

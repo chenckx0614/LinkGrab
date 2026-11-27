@@ -41,18 +41,22 @@ fun softGlassDockInset() = maxOf(
 @Composable
 fun bottomBarClearance(): Dp = LinkGrabUi.DockHeight + softGlassDockInset() + 16.dp
 
-fun linkGrabUiColors(dark: Boolean) = if (dark) darkColorScheme(
+/**
+ * 深浅两套只换页面底色/文字；按钮、开关、选中胶囊这一层控件保持同一套配色，
+ * 不跟着深色模式反色。强调色由莫奈取色或默认蓝统一提供。
+ */
+fun linkGrabUiColors(dark: Boolean, accent: Color = Color(0xFF3482FF)) = if (dark) darkColorScheme(
     background = Color(0xFF101010), onBackground = Color(0xFFE8E8E8),
     surface = Color(0xFF242424), onSurface = Color(0xFFE8E8E8),
     surfaceVariant = Color(0xFF333333), onSurfaceVariant = Color(0xFFB5B5B5),
-    primary = Color(0xFF77AAFF), onPrimary = Color(0xFF001B3F),
-    primaryContainer = Color(0xFF22334F), onPrimaryContainer = Color(0xFFD6E5FF),
+    primary = accent, onPrimary = Color.White,
+    primaryContainer = Color(0xFFEAF2FF), onPrimaryContainer = Color(0xFF1A1A1A),
     outline = Color(0xFF999999), error = Color(0xFFFFABA3), onError = Color(0xFF541C19),
 ) else lightColorScheme(
     background = Color(0xFFF7F7F7), onBackground = Color(0xFF1A1A1A),
     surface = Color.White, onSurface = Color(0xFF1A1A1A),
     surfaceVariant = Color(0xFFECECEC), onSurfaceVariant = Color(0xFF777777),
-    primary = Color(0xFF3482FF), onPrimary = Color.White,
+    primary = accent, onPrimary = Color.White,
     primaryContainer = Color(0xFFEAF2FF), onPrimaryContainer = Color(0xFF1A1A1A),
     outline = Color(0xFF999999),
 )

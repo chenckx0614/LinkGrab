@@ -58,6 +58,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 平板/车机也只按竖屏排版；Manifest 里已声明，这里再兜一次，
+        // 避免某些启动路径（快捷方式、分享进入）绕过清单的方向设置。
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             navEventOwner.navigationEventDispatcher.addInput(
@@ -70,6 +73,7 @@ class MainActivity : ComponentActivity() {
             val viewModel: MainViewModel = viewModel()
             val colorMode by viewModel.colorMode.collectAsState()
             val material by viewModel.material.collectAsState()
+            val monetColor by viewModel.monetColor.collectAsState()
             val shareText by pendingShareText
             val route by pendingRoute
 
@@ -80,7 +84,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LinkGrabTheme(colorMode = colorMode, material = material) {
+            LinkGrabTheme(colorMode = colorMode, material = material, monetColor = monetColor) {
                 CompositionLocalProvider(
                     LocalNavigationEventDispatcherOwner provides navEventOwner,
                     // 13 以下没有预测性返回手势，弹层按普通返回处理

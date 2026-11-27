@@ -546,11 +546,7 @@ fun IOS26Switch(
         if (checked) {
             if (enabled) iosBlue() else iosBlue().copy(alpha = 0.4f)
         } else {
-            if (enabled) {
-                if (isInDarkTheme()) Color(0xFF424242) else Color(0xFFECECEC)
-            } else {
-                if (isInDarkTheme()) Color(0xFF3A3A3C) else Color(0xFFEBEBED)
-            }
+            if (enabled) Color(0xFFECECEC) else Color(0xFFEBEBED)
         },
         animationSpec = spring(dampingRatio = 0.99f, stiffness = 438.6f),
     )

@@ -149,12 +149,19 @@ fun BottomBar(
     val glassBlur = NexioMaterial.glassBlurDp()
     val glassEffectsOn = NexioMaterial.glassEffectsEnabled()
     val glassShaderOk = isSoftGlassShaderAvailable()
-    val glassStyle = NexioMaterial.chromeGlassStyle(
+    val baseGlassStyle = NexioMaterial.chromeGlassStyle(
         base = NexioGlassStyle,
         isDark = !isLightTheme,
         fill = BarFill,
         tone = BrightLargeTone,
     )
+    // 液态档要像 iOS 那块清透玻璃：玻璃体比柔光档薄得多，边缘高光保留，
+    // 不能只是把柔光白底换个名字（那样看起来和柔光档一模一样）。
+    val glassStyle = if (NexioMaterial.isLiquid()) {
+        baseGlassStyle.copy(bodyDensity = baseGlassStyle.bodyDensity * 0.45f)
+    } else {
+        baseGlassStyle
+    }
     val capsuleShape: () -> Shape = remember { { ContinuousCapsule() } }
     val pillEffects: GlassEffectScope.() -> Unit = remember(glassBlur, glassEffectsOn, glassStyle) {
         {
@@ -532,9 +539,12 @@ fun BottomBar(
 }
 
 @Composable
-private fun bottomBarSurfaceColor(isLight: Boolean): Color =
-    if (isLight) {
-        Color(0xFFFAFAFA).copy(alpha = NexioMaterial.solidSurfaceAlpha(0.5f))
+private fun bottomBarSurfaceColor(isLight: Boolean): Color {
+    // 液态档底色再退一档，露出更多背后的页面；柔光档保持原来的实度。
+    val liquidFade = if (NexioMaterial.isLiquid()) 0.55f else 1f
+    return if (isLight) {
+        Color(0xFFFAFAFA).copy(alpha = NexioMaterial.solidSurfaceAlpha(0.5f) * liquidFade)
     } else {
-        Color(0xFF242424).copy(alpha = NexioMaterial.solidSurfaceAlpha(0.6f))
+        Color(0xFF242424).copy(alpha = NexioMaterial.solidSurfaceAlpha(0.6f) * liquidFade)
     }
+}
