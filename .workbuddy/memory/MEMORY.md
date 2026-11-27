@@ -28,6 +28,9 @@
 - nexioui 控件从 `NexioTheme` + 全局 `NexioMaterial.level` 取值，两者在 `LinkGrabTheme` 里同步。
 - 底栏胶囊点按/翻页一律 `settleTo(..., stretch=false)`：pager 经过中间页会二次 settle，若按当前距离开橡皮筋会把胶囊拉成横穿底栏的长条；跟手拉伸只由拖动期 `onDrag(trailPx)` 提供。`CapsuleSelector` 两条弹簧阻尼比固定 1.0（临界阻尼、不回弹），别调回 0.7x。
 - 更新日志按天展示：`rawRecentLogs` 记发布版本，`recentLogs` 按 date 分组，同一天只留最新版本并合并改动（见 UpdateLogScreen.kt）。
+- 深色模式只换页面底色和文字：按钮/开关/选中胶囊的 primary/onPrimary/primaryContainer 深浅共用一套，`IOS26Switch` 关闭态轨道固定浅灰；用户明确说控件不该反色。
+- 莫奈取色：`ui/theme/MonetColor.kt` 读 `WallpaperColors.primaryColor` 抬饱和度/明度做强调色，键 `monet_color`，从 ViewModel 传到 `LinkGrabTheme(monetColor=)`。
+- 应用锁定竖屏：Manifest + `MainActivity.requestedOrientation = SCREEN_ORIENTATION_PORTRAIT` 双保险。
 - 页面转场对齐课程表参照：push 720ms / pop 480ms，下层页让位 28%；`IOSPageSurface` 遮罩时长同步。Navigation 2.8 自带返回处理器抢先消费预测返回事件，在导航根另注册 `rememberNavigationBack` 读不到手势进度（只出系统返回箭头），别重复尝试。
 - 下拉统一走 `ui/glass/NexioMenu.kt`（薄封装 nexioui `OverlayDropdownPopup`）；LinkGrab 只在根部提供 `LocalNexioRootDialogStates`，`NexioPopupHost` 必须同时画 root 和 local 两份列表，否则下拉永远不显示。
 
