@@ -32,12 +32,14 @@
 - 莫奈取色：`ui/theme/MonetColor.kt` 读 `WallpaperColors.primaryColor` 抬饱和度/明度做强调色，键 `monet_color`，从 ViewModel 传到 `LinkGrabTheme(monetColor=)`。
 - 应用锁定竖屏：Manifest + `MainActivity.requestedOrientation = SCREEN_ORIENTATION_PORTRAIT` 双保险。
 - 页面转场对齐课程表参照：push 720ms / pop 480ms，下层页让位 28%；`IOSPageSurface` 遮罩时长同步。Navigation 2.8 自带返回处理器抢先消费预测返回事件，在导航根另注册 `rememberNavigationBack` 读不到手势进度（只出系统返回箭头），别重复尝试。
+- **压暗只给被盖住的页**：pop 时离场页不得压暗。判断靠 AppNavigation 自己维护的访问栈（`routeStackState` + `navIsPopState` + `previousRouteState`），**不要**用 `navController.currentBackStack`（目的地回调那一瞬可能还没刷新，push 会被误判成 pop）。
 - 下拉统一走 `ui/glass/NexioMenu.kt`（薄封装 nexioui `OverlayDropdownPopup`）；LinkGrab 只在根部提供 `LocalNexioRootDialogStates`，`NexioPopupHost` 必须同时画 root 和 local 两份列表，否则下拉永远不显示。
 
 ## 引导页（GuideScreen）
-- 3.4.12 起是三页（欢迎「3」→ 解析 → 历史+「完成」），已无底栏样式选择页；「完成」按钮的 Rect 作底栏落位出发点。
-- 三页推进式：欢迎「3」→ 解析（guide_parse.png）→ 历史记录（guide_history.png）+「完成」。
-- 页间推进：旧页左移半屏渐隐 + 新页右滑入；完成时背景模糊 + 白纱展开，底栏从「完成」按钮位置落位（barEntryFrom Rect）。
+- 三页：欢迎（超大数字「4」代表 4.0 版本）→ 解析（guide_parse.png）→ 历史（guide_history.png，末页按钮是对勾）。
+- 翻页学课程表：不透明圆角卡片（46dp→0，spring）放大铺满，旧页 180ms 淡出；卡片必须自己画极光背景（`drawAurora`），否则会透出上一页文字。
+- 文字用深靛蓝 `GuideInk #38325E`：背景是浅色弥散渐变，白字读不清。
+- 底部按钮是白色圆形玻璃按钮（末页对勾），已去掉进度圆点；完成时背景模糊 + 白纱展开，底栏从按钮 Rect 落位（barEntryFrom）。
 - guide_shown 语义：key 不存在（首次安装）才显示。
 
 ## 已知教训
