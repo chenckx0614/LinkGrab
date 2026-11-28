@@ -199,6 +199,21 @@ private val LocalMyRoute = staticCompositionLocalOf<String?> { null }
  */
 private val currentRouteState = mutableStateOf<String?>(null)
 
+/**
+ * 退栈里的路由快照（栈底 → 栈顶）。
+ *
+ * 判断「谁该压暗」只看当前路由是不够的：pop 时正在离场的那一页也不再是当前页，
+ * 于是它会把自己压暗——返回过程中上层页越滑越灰，是最扎眼的那个 bug。
+ * 这里同时记下上一次的目的地与本次是不是「回退」，让离场页可以被排除在压暗之外。
+ */
+private val routeStackState = mutableStateOf<List<String>>(emptyList())
+
+/** 上一个目的地路由：pop 时用来认出「正在离场的那一页」。 */
+private val previousRouteState = mutableStateOf<String?>(null)
+
+/** 本次导航是不是回退（目标页原本就在栈里）。 */
+private val navIsPopState = mutableStateOf(false)
+
 /** 文叔叔：免登录大文件传输。 */
 const val WenshushuUrl = "https://www.wenshushu.cn/"
 
@@ -273,8 +288,14 @@ private fun IOSPageSurface(content: @Composable () -> Unit) {
         content()
         return
     }
-    val currentRoute = currentRouteState.value
-    val target = if (currentRoute == null || myRoute == currentRoute) 0f else 1f
+    // 离场页（pop 时正在滑出去的那一页）不压暗：它不是被盖住，而是在被揭开。
+    val leaving = navIsPopState.value &&
+        myRoute != null &&
+        myRoute == previousRouteState.value &&
+        myRoute != currentRouteState.value
+    // 其余页面：只要不是当前目的地，就算被上层页盖住。
+    val covered = !leaving && myRoute != null && myRoute != currentRouteState.value
+    val target = if (covered) 1f else 0f
     var lastTarget by rememberSaveable { mutableFloatStateOf(target) }
     val cover = remember { Animatable(lastTarget) }
     LaunchedEffect(target) {
@@ -502,8 +523,22 @@ fun AppNavigation(
     var transitioning by remember { mutableStateOf(false) }
     DisposableEffect(navController) {
         val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
-            currentRouteState.value = destination.route // 覆盖式模糊遮罩依赖这个时点
+            val newRoute = destination.route ?: return@OnDestinationChangedListener
+            // 自己记一份访问栈：导航框架的 currentBackStack 在目的地回调那一瞬可能
+            // 还没刷新，拿它判「是不是回退」会误判，于是离场页又会把自己压暗。
+            val oldStack = routeStackState.value
+            val idx = oldStack.indexOfLast { it == newRoute }
+            val isPop = idx >= 0 && idx != oldStack.lastIndex
+            navIsPopState.value = isPop
+            previousRouteState.value = oldStack.lastOrNull()
+            currentRouteState.value = newRoute // 覆盖式模糊遮罩依赖这个时点
+            routeStackState.value =
+                if (isPop) oldStack.subList(0, idx + 1).toList() else oldStack + newRoute
             transitioning = true
+        }
+        // 监听器可能是在初始目的地已经派发之后才挂上的，先补一次栈底
+        if (routeStackState.value.isEmpty()) {
+            navController.currentDestination?.route?.let { routeStackState.value = listOf(it) }
         }
         navController.addOnDestinationChangedListener(listener)
         onDispose { navController.removeOnDestinationChangedListener(listener) }

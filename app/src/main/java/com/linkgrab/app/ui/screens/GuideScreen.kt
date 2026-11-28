@@ -13,8 +13,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,7 +29,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +56,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -63,6 +68,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.linkgrab.app.R
 import com.linkgrab.app.ui.theme.iosBlue
 import kotlinx.coroutines.delay
@@ -74,6 +80,9 @@ private val AuroraPurple = Color(0xFF9698E7)
 private val AuroraPink = Color(0xFFEEC1DD)
 private val AuroraLavender = Color(0xFFD1D0EF)
 private val AuroraBase = Color(0xFFFCF8FB)
+
+/** 引导页文字主色：背景是浅色弥散渐变，白字读不清，改用深靛蓝（同课程表）。 */
+private val GuideInk = Color(0xFF38325E)
 
 /** 推进转场曲线（与主工程 iOS push 同款的缓出感）。 */
 private val GuidePushEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
@@ -162,38 +171,7 @@ fun GuideScreen(
                         BlurEffect(46f * p, 46f * p, TileMode.Decal)
                     } else null
                 }
-                .drawBehind {
-                    drawRect(AuroraBase)
-                    fun blob(cx: Float, cy: Float, radius: Float, color: Color) {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(color, color.copy(alpha = 0f)),
-                                center = Offset(cx, cy),
-                                radius = radius,
-                            ),
-                            radius = radius,
-                            center = Offset(cx, cy),
-                        )
-                    }
-                    val w = size.width
-                    val h = size.height
-                    blob(
-                        w * (0.5f + 0.16f * cos(t1)), h * (0.42f + 0.12f * sin(t1)),
-                        w * 0.85f, AuroraPurple.copy(alpha = 0.72f),
-                    )
-                    blob(
-                        w * (0.84f + 0.08f * cos(t2)), h * (0.18f + 0.1f * sin(t2)),
-                        w * 0.62f, AuroraPink.copy(alpha = 0.85f),
-                    )
-                    blob(
-                        w * (0.12f + 0.1f * cos(t3)), h * (0.8f + 0.08f * sin(t3)),
-                        w * 0.68f, AuroraPink.copy(alpha = 0.5f),
-                    )
-                    blob(
-                        w * (0.4f + 0.14f * sin(t2)), h * (0.92f + 0.05f * cos(t1)),
-                        w * 0.55f, AuroraLavender.copy(alpha = 0.75f),
-                    )
-                }
+                .drawBehind { drawAurora(t1, t2, t3) }
         )
 
         // 白纱遮罩：从中心慢慢展开的一圈柔光
@@ -223,56 +201,143 @@ fun GuideScreen(
             )
         }
 
-        // 页面内容：页与页之间向左推开 / 从右滑入
+        // 页面内容：参照课程表的「卡片缩放」推进——新页带圆角从略小处放大
+        // 铺满屏幕，旧页在后面淡出（见 GuideCard）。
         AnimatedContent(
             targetState = page,
             transitionSpec = {
-                (slideInHorizontally(tween(560, easing = GuidePushEasing)) { it } +
-                    fadeIn(tween(420))) togetherWith
-                    (slideOutHorizontally(tween(560, easing = GuidePushEasing)) { -it / 2 } +
-                        fadeOut(tween(360)))
+                // 新页整张卡片直接放大（不做淡入，淡入会和旧页糊在一起），
+                // 旧页在后面快速淡出，只在卡片四周露一下边。
+                scaleIn(
+                    initialScale = 0.86f,
+                    animationSpec = spring(
+                        dampingRatio = 0.92f,
+                        stiffness = 300f,
+                    ),
+                ) togetherWith fadeOut(tween(180))
             },
             label = "guidePages",
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = 1f - 0.6f * finishProgress.value },
         ) { p ->
-            when (p) {
-                0 -> WelcomePage(
-                    bigScale = bigScale.value,
-                    bigAlpha = bigAlpha.value,
-                    footerProgress = titleProgress.value,
-                    onNext = { goNext() },
-                )
-                1 -> FeaturePage(
-                    imageRes = R.drawable.guide_parse,
-                    title = "这里可以进行解析",
-                    subtitle = "图片、视频，粘贴链接就能保存",
-                    pageIndex = 1,
-                    enabled = !finishing,
-                    onNext = { goNext() },
-                )
-                else -> FeaturePage(
-                    imageRes = R.drawable.guide_history,
-                    title = "这里可以看历史解析记录",
-                    subtitle = "随时回看或再次下载已保存的内容",
-                    pageIndex = 2,
-                    buttonLabel = "完成",
-                    enabled = !finishing,
-                    onButtonRect = { finishButtonRect = it },
-                    onNext = {
-                        if (!finishing) {
-                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            finishing = true
-                        }
-                    },
-                )
+            // 目标页永远画在上层
+            GuideCard(
+                t1 = t1,
+                t2 = t2,
+                t3 = t3,
+                modifier = Modifier.zIndex(if (p == page) 1f else 0f),
+                animateCorners = p != 0,
+            ) {
+                when (p) {
+                    0 -> WelcomePage(
+                        bigScale = bigScale.value,
+                        bigAlpha = bigAlpha.value,
+                        footerProgress = titleProgress.value,
+                        onNext = { goNext() },
+                    )
+                    1 -> FeaturePage(
+                        imageRes = R.drawable.guide_parse,
+                        title = "这里可以进行解析",
+                        subtitle = "图片、视频，粘贴链接就能保存",
+                        enabled = !finishing,
+                        onNext = { goNext() },
+                    )
+                    else -> FeaturePage(
+                        imageRes = R.drawable.guide_history,
+                        title = "这里可以看历史解析记录",
+                        subtitle = "随时回看或再次下载已保存的内容",
+                        lastPage = true,
+                        enabled = !finishing,
+                        onButtonRect = { finishButtonRect = it },
+                        onNext = {
+                            if (!finishing) {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                finishing = true
+                            }
+                        },
+                    )
+                }
             }
         }
     }
 }
 
-/** 第 0 页：大大的 3 + LinkGrab 标题。 */
+/** 弥散渐变背景：四个色团各自游走。根层和每张引导卡片都画一遍（卡片要是不透明
+ *  的，否则推进过程中会透出上一页的文字）。 */
+private fun DrawScope.drawAurora(t1: Float, t2: Float, t3: Float) {
+    drawRect(AuroraBase)
+    fun blob(cx: Float, cy: Float, radius: Float, color: Color) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(color, color.copy(alpha = 0f)),
+                center = Offset(cx, cy),
+                radius = radius,
+            ),
+            radius = radius,
+            center = Offset(cx, cy),
+        )
+    }
+    val w = size.width
+    val h = size.height
+    blob(
+        w * (0.5f + 0.16f * cos(t1)), h * (0.42f + 0.12f * sin(t1)),
+        w * 0.85f, AuroraPurple.copy(alpha = 0.72f),
+    )
+    blob(
+        w * (0.84f + 0.08f * cos(t2)), h * (0.18f + 0.1f * sin(t2)),
+        w * 0.62f, AuroraPink.copy(alpha = 0.85f),
+    )
+    blob(
+        w * (0.12f + 0.1f * cos(t3)), h * (0.8f + 0.08f * sin(t3)),
+        w * 0.68f, AuroraPink.copy(alpha = 0.5f),
+    )
+    blob(
+        w * (0.4f + 0.14f * sin(t2)), h * (0.92f + 0.05f * cos(t1)),
+        w * 0.55f, AuroraLavender.copy(alpha = 0.75f),
+    )
+}
+
+/**
+ * 引导页的「卡片」外壳：进场时从大圆角慢慢收成直角，配合外层的 scaleIn，
+ * 得到课程表那种「一张卡从中间放大铺满全屏」的推进感。
+ */
+@Composable
+private fun GuideCard(
+    t1: Float,
+    t2: Float,
+    t3: Float,
+    modifier: Modifier = Modifier,
+    animateCorners: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val radius = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        // 首页（App 刚起来那一页）不做卡片入场，只有被推进来的页才收圆角
+        if (animateCorners) {
+            radius.snapTo(46f)
+            radius.animateTo(0f, tween(560, easing = GuidePushEasing))
+        }
+    }
+    val shape = RoundedCornerShape(radius.value.dp)
+    Box(
+        modifier
+            .fillMaxSize()
+            .shadow(
+                elevation = 26.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = 0.10f),
+                spotColor = Color.Black.copy(alpha = 0.14f),
+            )
+            .clip(shape)
+            .drawBehind { drawAurora(t1, t2, t3) },
+    ) {
+        content()
+    }
+}
+
+/** 第 0 页：大大的 4 + LinkGrab 标题。 */
 @Composable
 private fun WelcomePage(
     bigScale: Float,
@@ -291,57 +356,52 @@ private fun WelcomePage(
             Modifier.weight(1f).align(Alignment.CenterHorizontally),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                "3",
-                fontSize = 210.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                style = TextStyle(
-                    shadow = Shadow(
-                        color = AuroraPurple.copy(alpha = 0.45f),
-                        blurRadius = 48f,
+            // 大数字和应用名合成一组居中，别让标题被挤到屏幕底部
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "4",
+                    fontSize = 210.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = GuideInk,
+                    style = TextStyle(
+                        shadow = Shadow(
+                            color = Color.White.copy(alpha = 0.85f),
+                            blurRadius = 30f,
+                        ),
                     ),
-                ),
-                modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = bigScale
-                        scaleY = bigScale
-                        alpha = bigAlpha
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = bigScale
+                            scaleY = bigScale
+                            alpha = bigAlpha
+                        },
+                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = footerProgress
+                        translationY = (1f - footerProgress) * 56f
                     },
-            )
-        }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.graphicsLayer {
-                alpha = footerProgress
-                translationY = (1f - footerProgress) * 56f
-            },
-        ) {
-            Text(
-                "LinkGrab",
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                style = TextStyle(
-                    shadow = Shadow(
-                        color = AuroraPurple.copy(alpha = 0.4f),
-                        blurRadius = 24f,
-                    ),
-                ),
-            )
-            Text(
-                "3.0 全新版本 · 更轻 更快 更强",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color.White.copy(alpha = 0.92f),
-                modifier = Modifier.padding(top = 8.dp),
-            )
+                ) {
+                    Text(
+                        "LinkGrab",
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = GuideInk,
+                    )
+                    Text(
+                        "4.0 全新版本 · 更轻 更快 更强",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = GuideInk.copy(alpha = 0.62f),
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
         }
 
         PageFooter(
-            pageIndex = 0,
-            label = "下一步",
+            lastPage = false,
             entrance = footerProgress,
             enabled = footerProgress > 0.9f,
             onClick = onNext,
@@ -355,10 +415,9 @@ private fun FeaturePage(
     imageRes: Int,
     title: String,
     subtitle: String,
-    pageIndex: Int,
     enabled: Boolean,
     onNext: () -> Unit,
-    buttonLabel: String = "下一步",
+    lastPage: Boolean = false,
     // 末页用：按钮在屏幕上的位置，交给底栏做出发点
     onButtonRect: ((Rect) -> Unit)? = null,
 ) {
@@ -403,28 +462,21 @@ private fun FeaturePage(
                     title,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    style = TextStyle(
-                        shadow = Shadow(
-                            color = AuroraPurple.copy(alpha = 0.45f),
-                            blurRadius = 26f,
-                        ),
-                    ),
+                    color = GuideInk,
                     modifier = Modifier.padding(top = 30.dp),
                 )
                 Text(
                     subtitle,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.92f),
+                    color = GuideInk.copy(alpha = 0.62f),
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
         }
 
         PageFooter(
-            pageIndex = pageIndex,
-            label = buttonLabel,
+            lastPage = lastPage,
             enabled = enabled,
             onClick = onNext,
             onButtonRect = onButtonRect,
@@ -432,67 +484,64 @@ private fun FeaturePage(
     }
 }
 
-/** 页脚：进度圆点 + 磨砂玻璃按钮。 */
+/**
+ * 页脚：一颗白色圆形玻璃按钮（参照课程表的引导页），末页换成对勾。
+ * 圆点进度去掉了——圆形按钮本身就是视觉落点，再叠三个点太吵。
+ */
 @Composable
 private fun PageFooter(
-    pageIndex: Int,
-    label: String,
+    lastPage: Boolean,
     entrance: Float = 1f,
     enabled: Boolean = true,
     onButtonRect: ((Rect) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .padding(bottom = 54.dp, top = 26.dp)
+            .fillMaxWidth()
+            .padding(bottom = 62.dp, top = 26.dp)
             .graphicsLayer {
                 alpha = entrance
                 translationY = (1f - entrance) * 30f
             },
     ) {
-        Row(
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(bottom = 22.dp),
-        ) {
-            repeat(3) { i ->
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            if (i == pageIndex) Color.White.copy(alpha = 0.95f)
-                            else Color.White.copy(alpha = 0.45f)
-                        )
-                        .size(width = if (i == pageIndex) 18.dp else 6.dp, height = 6.dp)
-                )
-            }
-        }
-        GlassButton(label = label, enabled = enabled, onRect = onButtonRect, onClick = onClick)
+        CircleGlassButton(
+            lastPage = lastPage,
+            enabled = enabled,
+            onRect = onButtonRect,
+            onClick = onClick,
+        )
     }
 }
 
-/** 玻璃按钮：白色胶囊 + 蓝字，与主界面按钮一致。 */
+/** 圆形玻璃按钮：白底 + 蓝箭头，带一圈柔光。 */
 @Composable
-private fun GlassButton(
-    label: String,
+private fun CircleGlassButton(
+    lastPage: Boolean,
     enabled: Boolean = true,
     onRect: ((Rect) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(50)
     Box(
         Modifier
             .onGloballyPositioned { coords -> onRect?.invoke(coords.boundsInRoot()) }
-            .background(Color.White.copy(alpha = 0.9f), shape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 64.dp, vertical = 15.dp),
+            .size(78.dp)
+            .shadow(
+                elevation = 20.dp,
+                shape = CircleShape,
+                ambientColor = AuroraPurple.copy(alpha = 0.45f),
+                spotColor = AuroraPurple.copy(alpha = 0.55f),
+            )
+            .background(Color.White.copy(alpha = 0.94f), CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            label,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = iosBlue(),
+        Icon(
+            imageVector = if (lastPage) Icons.Default.Check else Icons.Default.ArrowForward,
+            contentDescription = if (lastPage) "完成" else "下一步",
+            tint = iosBlue(),
+            modifier = Modifier.size(30.dp),
         )
     }
 }
