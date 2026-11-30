@@ -177,6 +177,12 @@ private const val CONTENT_FADE_END = 0.4f
 /** 形变铺满后的圆角（dp）。全程保持圆角，收成直角那一下很硬。 */
 private const val MORPH_END_CORNER_DP = 36f
 
+/**
+ * 回程末尾整层淡出的起点：圆缩到按钮大小时直接卸载，会「啪」地换成白色按钮，
+ * 淡一下把这个交接抹平。
+ */
+private const val MORPH_TAIL_FADE = 0.045f
+
 /** 收尾时长：整层缩到 0.8、模糊、淡出，露出主界面。 */
 private const val FINISH_MILLIS = 360
 
@@ -236,6 +242,16 @@ fun GuideScreen(
     val flipStarted by remember { derivedStateOf { flipP.value > 0.001f } }
     val flipSettled by remember { derivedStateOf { flipP.value >= 0.999f } }
 
+    // 翻面是不是在往回走。回程不再让原卡片跟着淡入——飞回来的那张卡在落定前
+    // 一直比原卡偏一点，两张一起显示就是「图片下面还有一张」。
+    var flipReversing by remember { mutableStateOf(false) }
+
+    // ---- 预热：欢迎页停留时把后两页在真实尺寸上画一帧（几乎全透明） ----
+    // 位图解码、字体排版、裁切路径、模糊着色器都会在这一帧里初始化，
+    // 点「下一步」的第一帧就不会卡一下。
+    var warming by remember { mutableStateOf(false) }
+    var warmCard by remember { mutableStateOf(Rect.Zero) }
+
     // ---- 首页入场：背景淡入 → 大数字弹性放大 → 文案上浮（错峰） ----
     val bgAlpha = remember { Animatable(0f) }
     val bigScale = remember { Animatable(0.35f) }
@@ -253,6 +269,20 @@ fun GuideScreen(
     LaunchedEffect(Unit) {
         delay(420)
         titleProgress.animateTo(1f, tween(520))
+    }
+
+    // 等欢迎页入场稳定后再预热，别和入场动画抢帧
+    LaunchedEffect(Unit) {
+        delay(700)
+        if (page == 0) {
+            val c = arrowCoords?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+            if (c.width > 1f) {
+                warmCard = c
+                warming = true
+                delay(140)
+                warming = false
+            }
+        }
     }
 
     // ---- 收尾：整层缩到 0.8 + 模糊 8dp + 淡出，下面的主界面同时弹进来 ----
@@ -311,6 +341,7 @@ fun GuideScreen(
                     ?.boundsInRoot()
                     ?: Rect.Zero
                 page = 2
+                flipReversing = false
                 navigating = true
                 scope.launch {
                     flipP.snapTo(0f)
@@ -340,9 +371,11 @@ fun GuideScreen(
         navigating = true
         when (page) {
             2 -> {
+                flipReversing = true
                 scope.launch {
                     flipP.animateTo(0f, tween(FLIP_MILLIS, easing = FastOutSlowInEasing))
                     page = 1
+                    flipReversing = false
                     navigating = false
                 }
             }
@@ -391,12 +424,15 @@ fun GuideScreen(
         val screenW = constraints.maxWidth.toFloat()
         val screenH = constraints.maxHeight.toFloat()
 
-        // 兜底底色：页面缩小 / 淡出时四角露出的仍是引导底色（跟着一起淡，露出主界面）
+        // 兜底底色：页面缩小 / 淡出时四角露出的仍是引导底色（跟着一起淡，露出主界面）。
+        // 只有收尾真的缩小了才画——平时它被欢迎页整块盖住，白画一次全屏渐变。
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = 1f - finishAlpha }
-                .drawBehind { drawAurora(t1.value, t2.value, t3.value) },
+                .drawBehind {
+                    if (finishAlpha > 0.001f) drawAurora(t1.value, t2.value, t3.value)
+                },
         )
 
         Box(
@@ -433,6 +469,9 @@ fun GuideScreen(
                             null
                         }
                     }
+                    // 形变铺满后就整块被解析页盖住了，此时别再画这一层：
+                    // 全屏渐变 + 12dp 模糊是这条动画里最贵的一笔
+                    .drawWithContent { if (morphP.value < 0.999f) drawContent() }
                     .drawBehind { drawAurora(t1.value, t2.value, t3.value) },
             ) {
                 WelcomePage(
@@ -443,6 +482,57 @@ fun GuideScreen(
                     onButtonCoords = { arrowCoords = it },
                     onNext = { goNext() },
                 )
+            }
+
+            // ---- 预热层：用 0.4% 的不透明度把后两页按真实尺寸画一帧 ----
+            // 位图解码、字体排版、裁切路径、模糊着色器都会在这一帧里建好，
+            // 点「下一步」时第一帧就不会卡一下。只在欢迎页停留时跑，用户看不见。
+            if (warming && page == 0 && warmCard.width > 1f) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = 0.004f },
+                ) {
+                    MorphLayer(
+                        card = warmCard,
+                        screenW = screenW,
+                        screenH = screenH,
+                        morphP = { 0.62f },
+                        morphTy = { 1f },
+                        recede = { 0f },
+                        blurPx = morphBlurPx,
+                        t1 = { t1.value },
+                        t2 = { t2.value },
+                        t3 = { t3.value },
+                    ) {
+                        FeaturePage(
+                            imageRes = R.drawable.guide_parse,
+                            title = "这里可以进行解析",
+                            subtitle = "图片、视频，粘贴链接就能保存",
+                            enabled = false,
+                            onNext = {},
+                        )
+                    }
+                    FlipLayer(
+                        progress = { 0.55f },
+                        card = warmCard,
+                        screenW = screenW,
+                        screenH = screenH,
+                        t1 = { t1.value },
+                        t2 = { t2.value },
+                        t3 = { t3.value },
+                        front = { GuideImageCard(imageRes = R.drawable.guide_parse) },
+                    ) {
+                        FeaturePage(
+                            imageRes = R.drawable.guide_history,
+                            title = "这里可以看历史解析记录",
+                            subtitle = "随时回看或再次下载已保存的内容",
+                            lastPage = true,
+                            enabled = false,
+                            onNext = {},
+                        )
+                    }
+                }
             }
 
             // ---- 解析页：住在形变层里，从按钮长成整页；翻面时退到后面当背景 ----
@@ -465,7 +555,13 @@ fun GuideScreen(
                         subtitle = "图片、视频，粘贴链接就能保存",
                         enabled = morphSettled && !flipStarted && !finishing,
                         onCardCoords = { parseCoords = it },
-                        cardAlpha = { 1f - (flipP.value / 0.18f).coerceIn(0f, 1f) },
+                        cardAlpha = {
+                            if (flipReversing) {
+                                0f
+                            } else {
+                                1f - (flipP.value / 0.18f).coerceIn(0f, 1f)
+                            }
+                        },
                         onNext = { goNext() },
                     )
                 }
@@ -541,7 +637,16 @@ private fun MorphLayer(
     val cardH = card.height
     val endCornerPx = with(LocalDensity.current) { MORPH_END_CORNER_DP.dp.toPx() }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                // 回程末尾圆已经缩到按钮大小，直接卸载会闪一下，这里让它淡掉
+                alpha = (morphP() / MORPH_TAIL_FADE).coerceIn(0f, 1f)
+            }
+            // 翻面落定后整层被下一页盖住，不再绘制（省一次全屏极光 + 模糊）
+            .drawWithContent { if (recede() < 0.999f) drawContent() },
+    ) {
         // 压暗下层（不参与缩放裁切）。铺满那一帧就撤掉：此时页面已经全屏盖住
         Box(
             Modifier
