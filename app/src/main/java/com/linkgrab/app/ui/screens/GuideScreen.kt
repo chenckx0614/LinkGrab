@@ -1,5 +1,6 @@
 package com.linkgrab.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -274,8 +275,11 @@ fun GuideScreen(
         }
     }
 
+    // 翻页途中不接受新的翻页：两条动画同时跑会把 progress 从中间拽回去
+    var navigating by remember { mutableStateOf(false) }
+
     fun goNext() {
-        if (finishing) return
+        if (finishing || navigating) return
         haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
         when (page) {
             0 -> {
@@ -285,11 +289,19 @@ fun GuideScreen(
                     ?.boundsInRoot()
                     ?: Rect.Zero
                 page = 1
+                navigating = true
                 scope.launch {
                     morphP.snapTo(0f)
                     morphTy.snapTo(0f)
-                    launch { morphP.animateTo(1f, tween(MORPH_OPEN_MILLIS, easing = MorphOpenEasing)) }
-                    launch { morphTy.animateTo(1f, tween(MORPH_TRANS_MILLIS, easing = MorphTransEasing)) }
+                    val a = launch {
+                        morphP.animateTo(1f, tween(MORPH_OPEN_MILLIS, easing = MorphOpenEasing))
+                    }
+                    val b = launch {
+                        morphTy.animateTo(1f, tween(MORPH_TRANS_MILLIS, easing = MorphTransEasing))
+                    }
+                    a.join()
+                    b.join()
+                    navigating = false
                 }
             }
 
@@ -299,9 +311,11 @@ fun GuideScreen(
                     ?.boundsInRoot()
                     ?: Rect.Zero
                 page = 2
+                navigating = true
                 scope.launch {
                     flipP.snapTo(0f)
                     flipP.animateTo(1f, tween(FLIP_MILLIS, easing = FastOutSlowInEasing))
+                    navigating = false
                 }
             }
 
@@ -312,6 +326,48 @@ fun GuideScreen(
             }
         }
     }
+
+    /**
+     * 返回上一页：把去程那条动画倒着播一遍。
+     *
+     * 翻面回退时页面状态（[page]）先不动，让 [FlipLayer] 自己从整页缩回卡片；
+     * 落定那一刻背面已经换回正面，与解析页上那张卡完全重合，此时再切页不会跳。
+     */
+    fun goBack() {
+        if (finishing || navigating) return
+        if (page == 0) return
+        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+        navigating = true
+        when (page) {
+            2 -> {
+                scope.launch {
+                    flipP.animateTo(0f, tween(FLIP_MILLIS, easing = FastOutSlowInEasing))
+                    page = 1
+                    navigating = false
+                }
+            }
+
+            else -> {
+                scope.launch {
+                    // 回程用对称曲线：去程那条「先快后慢」倒过来会一瞬塌掉、
+                    // 再慢慢挪回按钮，读起来像卡住
+                    val a = launch {
+                        morphP.animateTo(0f, tween(MORPH_OPEN_MILLIS, easing = FastOutSlowInEasing))
+                    }
+                    val b = launch {
+                        morphTy.animateTo(0f, tween(MORPH_TRANS_MILLIS, easing = FastOutSlowInEasing))
+                    }
+                    a.join()
+                    b.join()
+                    page = 0
+                    navigating = false
+                }
+            }
+        }
+    }
+
+    // 第二、三页支持返回上一页（系统返回手势 / 返回键）
+    BackHandler(enabled = page > 0 && !finishing) { goBack() }
 
     // ---- 流动渐变：三个色团各自以不同周期缓慢游走（只在绘制阶段读，不触发重组） ----
     val aurora = rememberInfiniteTransition(label = "aurora")
