@@ -16,8 +16,8 @@ android {
         applicationId = "com.linkgrab.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 412
-        versionName = "3.4.19"
+        versionCode = 413
+        versionName = "3.4.20"
     }
 
     // 永久签名：密钥在 app/linkgrab-sign.jks（已 gitignore），密码在 local.properties

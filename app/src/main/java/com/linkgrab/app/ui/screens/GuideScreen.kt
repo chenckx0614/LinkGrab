@@ -3,6 +3,7 @@ package com.linkgrab.app.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -19,11 +20,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,13 +49,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
@@ -62,6 +69,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -69,6 +77,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -107,9 +116,6 @@ private val MorphTransEasing = Easing { f ->
     1f - i * i * i * i * i
 }
 
-/** 翻转：起步稍缓、落定顺滑。 */
-private val FlipEasing = CubicBezierEasing(0.3f, 0.5f, 0.2f, 1f)
-
 /** 圆形按钮的可见直径（morph 的源矩形边长）。 */
 private val ButtonSize = 78.dp
 
@@ -119,33 +125,50 @@ private const val MORPH_OPEN_MILLIS = 580
 /** 形变位移单独一条时长（比缩放短一点）。 */
 private const val MORPH_TRANS_MILLIS = 520
 
-/** 整页翻转时长。 */
+/** 卡片翻面时长。 */
 private const val FLIP_MILLIS = 520
 
-/** 欢迎页被压到后面时的缩小比例。 */
+/** 下层页被压到后面时的缩小比例。 */
 private const val BACKGROUND_SHRINK = 0.9f
 
-/** 欢迎页被压到后面时的模糊（dp）。 */
+/** 下层页被压到后面时的模糊（dp）。 */
 private const val BACKGROUND_BLUR_DP = 12f
 
 /** 展开过程中的压暗峰值。 */
 private const val MORPH_DIM = 0.5f
 
-/** 翻转过程中的压暗峰值。 */
-private const val FLIP_DIM = 0.22f
+/** 翻面过程中背景的压暗峰值。 */
+private const val FLIP_DIM = 0.5f
 
-/** 翻转时的透视强度（相对屏宽）。 */
+/** 翻面的透视强度（相对屏宽）。 */
 private const val FLIP_CAMERA_RATIO = 0.1f
 
-/** 翻转时页面当卡片看，这圈圆角在两端归零，不会在起止处跳。 */
-private const val FLIP_CORNER_DP = 22f
+/** 卡片圆角（dp），与内容卡一致。 */
+private const val FLIP_CARD_CORNER_DP = 26f
+
+/** 翻面时卡片横向「U 型侧摆」幅度（相对卡片宽度）。 */
+private const val FLIP_DIP_RATIO = 0.25f
+
+/** 内容淡入在形变 40% 处结束。 */
+private const val CONTENT_FADE_END = 0.4f
+
+/** 内容透明度：40% 进度时完全上屏。 */
+private fun morphFade(p: Float): Float = (p / CONTENT_FADE_END).coerceIn(0f, 1f)
+
+/** 展开相位：smoothstep。卡片宽高、圆角、中心位移都读它，三者始终咬合。 */
+private fun flipGrow(p: Float): Float {
+    val t = p.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
 
 /**
  * 引导页（三页），转场照课程表的引导流程：
  *
  * 0) 欢迎：弥散渐变 + 大数字「4」+ LinkGrab，底部一颗白色圆形按钮；
- * 1) 解析：点按钮后，整页**从这颗按钮展开**（裁切从圆长成整页，圆角由圆收到直角）；
- * 2) 历史：点下一页时整页**绕垂直轴翻转**翻到历史页，和第一段完全不同的手感。
+ * 1) 解析：点按钮后整页**从这颗按钮长出来**——前 40% 是一个从小长到大的正圆，
+ *    40% 之后圆展开成铺满全屏的圆角矩形（不是从头就是矩形）；
+ * 2) 历史：点下一页时，解析页缩到 0.9、变模糊、压暗当背景，那张截图卡片被「拎起来」
+ *    沿 U 型轨迹摆出去、边翻边长成整页，落到历史页。
  *
  * 末页对勾 → 背景模糊 + 白纱展开，AppNavigation 按按钮位置让底栏落下去。
  */
@@ -163,14 +186,17 @@ fun GuideScreen(
     val morphP = remember { Animatable(0f) }
     val morphTy = remember { Animatable(0f) }
 
-    // 解析页 → 历史页：整页翻转
+    // 解析页 → 历史页：卡片翻面
     val flipP = remember { Animatable(0f) }
 
-    // 源按钮在屏幕上的位置（形变从这里长出去）
+    // 源矩形：按点击那一刻的屏幕坐标取，避开图层缩放的干扰
+    var arrowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var parseCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var finishCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var buttonRect by remember { mutableStateOf(Rect.Zero) }
+    var flipCard by remember { mutableStateOf(Rect.Zero) }
 
     val morphBlurPx = with(density) { BACKGROUND_BLUR_DP.dp.toPx() }
-    val buttonPx = with(density) { ButtonSize.toPx() }
 
     val morphSettled by remember { derivedStateOf { morphP.value >= 0.999f } }
     val flipStarted by remember { derivedStateOf { flipP.value > 0.001f } }
@@ -212,7 +238,11 @@ fun GuideScreen(
         haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
         when (page) {
             0 -> {
-                // 先让目标页以「按钮大小 + 按钮位置」上屏，再放行动画，首帧就不会有空洞
+                // 源矩形取点击这一刻的坐标：此时页面没有任何缩放/位移
+                buttonRect = arrowCoords
+                    ?.takeIf { it.isAttached }
+                    ?.boundsInRoot()
+                    ?: Rect.Zero
                 page = 1
                 scope.launch {
                     morphP.snapTo(0f)
@@ -223,30 +253,37 @@ fun GuideScreen(
             }
 
             1 -> {
+                flipCard = parseCoords
+                    ?.takeIf { it.isAttached }
+                    ?.boundsInRoot()
+                    ?: Rect.Zero
                 page = 2
                 scope.launch {
                     flipP.snapTo(0f)
-                    flipP.animateTo(1f, tween(FLIP_MILLIS, easing = FlipEasing))
+                    flipP.animateTo(1f, tween(FLIP_MILLIS, easing = FastOutSlowInEasing))
                 }
             }
 
-            else -> finishing = true
+            else -> {
+                finishButtonRect = finishCoords?.takeIf { it.isAttached }?.boundsInRoot()
+                finishing = true
+            }
         }
     }
 
-    // ---- 流动渐变：三个色团各自以不同周期缓慢游走 ----
+    // ---- 流动渐变：三个色团各自以不同周期缓慢游走（只在绘制阶段读，不触发重组） ----
     val aurora = rememberInfiniteTransition(label = "aurora")
-    val t1 by aurora.animateFloat(
+    val t1 = aurora.animateFloat(
         0f, (2f * Math.PI).toFloat(),
         infiniteRepeatable(tween(13000, easing = LinearEasing), RepeatMode.Restart),
         label = "t1",
     )
-    val t2 by aurora.animateFloat(
+    val t2 = aurora.animateFloat(
         0f, (2f * Math.PI).toFloat(),
         infiniteRepeatable(tween(19000, easing = LinearEasing), RepeatMode.Restart),
         label = "t2",
     )
-    val t3 by aurora.animateFloat(
+    val t3 = aurora.animateFloat(
         0f, (2f * Math.PI).toFloat(),
         infiniteRepeatable(tween(11000, easing = LinearEasing), RepeatMode.Restart),
         label = "t3",
@@ -257,7 +294,11 @@ fun GuideScreen(
         val screenH = constraints.maxHeight.toFloat()
 
         // 兜底底色：页面缩小 / 淡出时四角露出的仍是引导底色
-        Box(Modifier.fillMaxSize().background(AuroraBase))
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawBehind { drawAurora(t1.value, t2.value, t3.value) },
+        )
 
         Box(
             Modifier
@@ -271,7 +312,7 @@ fun GuideScreen(
                     }
                 },
         ) {
-            // ---- 欢迎页：常驻在底下，形变 / 翻转时缩到 0.9 并糊掉，当作背景 ----
+            // ---- 欢迎页：常驻在底下，形变时缩到 0.9 并糊掉，当作背景 ----
             Box(
                 Modifier
                     .fillMaxSize()
@@ -287,65 +328,57 @@ fun GuideScreen(
                             null
                         }
                     }
-                    .drawBehind { drawAurora(t1, t2, t3) },
+                    .drawBehind { drawAurora(t1.value, t2.value, t3.value) },
             ) {
                 WelcomePage(
                     bigScale = bigScale.value,
                     bigAlpha = bigAlpha.value,
                     footerProgress = titleProgress.value,
                     arrowAlpha = if (page >= 1) 0f else 1f,
-                    onButtonRect = { buttonRect = it },
+                    onButtonCoords = { arrowCoords = it },
                     onNext = { goNext() },
                 )
             }
 
-            // ---- 翻转时压暗下层：解析页翻走，背后是被按下去的那一层 ----
-            if (page >= 2) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .drawBehind {
-                            val f = flipP.value
-                            if (f > 0f && f < 1f) {
-                                val a = FLIP_DIM * sin(PI.toFloat() * f)
-                                if (a > 0.001f) drawRect(Color.Black.copy(alpha = a))
-                            }
-                        },
-                )
-            }
-
-            // ---- 解析页：住在形变层里，从按钮长成整页 ----
+            // ---- 解析页：住在形变层里，从按钮长成整页；翻面时退到后面当背景 ----
             if (page >= 1) {
                 MorphLayer(
                     card = buttonRect,
                     screenW = screenW,
                     screenH = screenH,
-                    startRadiusPx = buttonPx / 2f,
                     morphP = { morphP.value },
                     morphTy = { morphTy.value },
-                    flipP = { flipP.value },
-                    t1 = t1,
-                    t2 = t2,
-                    t3 = t3,
+                    recede = { if (page >= 2) flipP.value else 0f },
+                    blurPx = morphBlurPx,
+                    t1 = { t1.value },
+                    t2 = { t2.value },
+                    t3 = { t3.value },
                 ) {
                     FeaturePage(
                         imageRes = R.drawable.guide_parse,
                         title = "这里可以进行解析",
                         subtitle = "图片、视频，粘贴链接就能保存",
                         enabled = morphSettled && !flipStarted && !finishing,
+                        onCardCoords = { parseCoords = it },
+                        cardAlpha = { 1f - (flipP.value / 0.18f).coerceIn(0f, 1f) },
                         onNext = { goNext() },
                     )
                 }
             }
 
-            // ---- 历史页：从翻转的背面转进来 ----
+            // ---- 历史页：从翻转的卡片背面转进来 ----
             if (page >= 2) {
                 FlipLayer(
+                    progress = { flipP.value },
+                    card = flipCard,
                     screenW = screenW,
-                    flipP = { flipP.value },
-                    t1 = t1,
-                    t2 = t2,
-                    t3 = t3,
+                    screenH = screenH,
+                    t1 = { t1.value },
+                    t2 = { t2.value },
+                    t3 = { t3.value },
+                    front = {
+                        GuideImageCard(imageRes = R.drawable.guide_parse)
+                    },
                 ) {
                     FeaturePage(
                         imageRes = R.drawable.guide_history,
@@ -353,7 +386,7 @@ fun GuideScreen(
                         subtitle = "随时回看或再次下载已保存的内容",
                         lastPage = true,
                         enabled = flipSettled && !finishing,
-                        onButtonRect = { finishButtonRect = it },
+                        onButtonCoords = { finishCoords = it },
                         onNext = { goNext() },
                     )
                 }
@@ -403,27 +436,34 @@ fun GuideScreen(
 /**
  * 形变层：一页从 [card] 那块矩形长成整页。
  *
- * 几何照「卡片 ⇄ 全屏」那套：缩放比例从卡片占屏宽的比例长到 1，位移把卡片中心送到
- * 屏幕中心，裁切高度从卡片高长到整屏高，圆角由正圆收到直角。内容在 40% 进度前淡入完，
- * 页面底色（极光）始终不透明，所以翻页时不会透出上一页的字。
+ * 几何照「卡片 ⇄ 全屏」那套：
+ * 缩放比例从卡片占屏宽的比例长到 1，位移把卡片中心送到屏幕中心，裁切高度从卡片高长到整屏高。
+ *
+ * 裁切形状是这条动效的关键——**前 40% 一直是个正圆**（直径 = 页面当前可见高度，
+ * 圆心在页面顶边中点），40% 之后圆才横向撑开、竖向长满、圆角收到直角。
+ * 内容在 40% 时完全淡入，所以画面读起来是「圆里先透出内容，再把圆展开成整页」。
+ *
+ * @param recede 被下一页压下去的程度（0~1）：缩到 0.9 + 模糊，当翻面的背景
  */
 @Composable
 private fun MorphLayer(
     card: Rect,
     screenW: Float,
     screenH: Float,
-    startRadiusPx: Float,
     morphP: () -> Float,
     morphTy: () -> Float,
-    flipP: () -> Float,
-    t1: Float,
-    t2: Float,
-    t3: Float,
+    recede: () -> Float,
+    blurPx: Float,
+    t1: () -> Float,
+    t2: () -> Float,
+    t3: () -> Float,
     content: @Composable () -> Unit,
 ) {
+    val ratio = if (screenW > 0f) (card.width / screenW).coerceIn(0f, 0.9f) else 0f
+    val cardH = card.height
+
     Box(Modifier.fillMaxSize()) {
-        // 压暗下层（不参与缩放裁切）。铺满那一帧就撤掉：此时页面已经全屏盖住，
-        // 留着只会在翻转时把底下那层压成一片黑
+        // 压暗下层（不参与缩放裁切）。铺满那一帧就撤掉：此时页面已经全屏盖住
         Box(
             Modifier
                 .fillMaxSize()
@@ -442,79 +482,71 @@ private fun MorphLayer(
                 .graphicsLayer {
                     val p = morphP()
                     val ty = morphTy()
-                    val f = flipP()
-                    val ratio = if (screenW > 0f) {
-                        (card.width / screenW).coerceIn(0f, 0.9f)
-                    } else {
-                        0f
-                    }
+                    val fb = recede()
                     val scale = (ratio + (1f - ratio) * p).coerceAtLeast(0.05f)
                     val targetCenterY = card.center.y + (screenH / 2f - card.center.y) * ty
                     val translateY = targetCenterY - screenH / 2f * (1f - scale) -
-                        (card.height + (screenH - card.height) * p) / 2f
+                        (cardH + (screenH - cardH) * p) / 2f
 
+                    // 被翻面压下去：整页缩到 0.9 并模糊，卡片自己会从上面长出去
+                    val shrink = 1f + (BACKGROUND_SHRINK - 1f) * fb
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
-                    val flipScale = 1f - 0.06f * sin(PI.toFloat() * f)
-                    scaleX = scale * flipScale
-                    scaleY = scale * flipScale
+                    scaleX = scale * shrink
+                    scaleY = scale * shrink
                     translationX = (card.center.x - screenW / 2f) * (1f - p)
                     translationY = translateY
 
-                    if (f > 0f) {
-                        cameraDistance = screenW * FLIP_CAMERA_RATIO
-                        rotationY = -180f * f
-                        // 转过 90° 就藏起来：Compose 不做背面剔除，不藏会看到镜像
-                        alpha = if (f <= 0.5f) 1f else 0f
+                    val r = blurPx * fb
+                    renderEffect = if (r > 0.01f) {
+                        BlurEffect(null, r, r, TileMode.Clamp)
+                    } else {
+                        null
                     }
                 }
                 .drawWithContent {
                     val p = morphP()
-                    val f = flipP()
                     if (p >= 1f) {
-                        // 铺满之后：整页当一张圆角卡片翻，两端圆角归零
-                        val radius = FLIP_CORNER_DP.dp.toPx() * sin(PI.toFloat() * f)
-                        if (radius < 0.5f) {
-                            drawContent()
-                            return@drawWithContent
-                        }
-                        val card = ContinuousRoundedRectangle(
-                            radius.coerceAtMost(min(size.width, size.height) / 2f),
-                        )
-                        val cardOutline = card.createOutline(size, LayoutDirection.Ltr, this)
-                        clipPath(Path().apply { addOutline(cardOutline) }) {
-                            this@drawWithContent.drawContent()
-                        }
+                        drawContent()
                         return@drawWithContent
                     }
-                    val scale = if (screenW > 0f) {
-                        val ratio = (card.width / screenW).coerceIn(0f, 0.9f)
-                        (ratio + (1f - ratio) * p).coerceAtLeast(0.05f)
-                    } else {
-                        1f
-                    }
-                    val height = (card.height + (screenH - card.height) * p) / scale
-                    val h = height.coerceIn(0f, size.height)
-                    if (h <= 0f) return@drawWithContent
-                    // 圆角：屏幕上从按钮半径收到直角，页面坐标里除以 scale 补偿
-                    val k = (p / 0.7f).coerceIn(0f, 1f)
-                    val radius = (startRadiusPx * (1f - k)) / scale
-                    val shape = ContinuousRoundedRectangle(
-                        radius.coerceAtMost(min(size.width, h) / 2f),
+                    val scale = (ratio + (1f - ratio) * p).coerceAtLeast(0.05f)
+                    // 页面可见高度（页面坐标系），圆角与裁切都按它推
+                    val bottom = ((cardH + (screenH - cardH) * p) / scale)
+                        .coerceIn(0f, size.height)
+                    if (bottom <= 0f) return@drawWithContent
+
+                    // k = 0 时是正圆，k = 1 时是整页直角矩形
+                    val k = ((p - CONTENT_FADE_END) / (1f - CONTENT_FADE_END)).coerceIn(0f, 1f)
+                    val diameter = min(size.width, bottom)
+                    fun lerp(from: Float, to: Float) = from + (to - from) * k
+                    val left = lerp((size.width - diameter) / 2f, 0f)
+                    val right = lerp((size.width + diameter) / 2f, size.width)
+                    val height = lerp(diameter, bottom)
+                    val radius = lerp(diameter / 2f, 0f)
+                    val w = right - left
+                    if (w <= 0f || height <= 0f) return@drawWithContent
+
+                    val shape = ContinuousRoundedRectangle(min(radius, min(w, height) / 2f))
+                    val outline = shape.createOutline(
+                        Size(w, height),
+                        LayoutDirection.Ltr,
+                        this,
                     )
-                    val outline = shape.createOutline(Size(size.width, h), LayoutDirection.Ltr, this)
-                    clipPath(Path().apply { addOutline(outline) }) {
+                    clipPath(
+                        Path().apply {
+                            addOutline(outline)
+                            translate(Offset(left, 0f))
+                        },
+                    ) {
                         this@drawWithContent.drawContent()
                     }
                 }
-                .drawBehind { drawAurora(t1, t2, t3) },
+                .drawBehind { drawAurora(t1(), t2(), t3()) },
         ) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        // 内容 40% 进度时已经完全上屏
-                        alpha = ((morphP() - 0.1f) / 0.5f).coerceIn(0f, 1f)
-                    },
+                    .graphicsLayer { alpha = morphFade(morphP()) },
             ) {
                 content()
             }
@@ -522,56 +554,209 @@ private fun MorphLayer(
     }
 }
 
+/** 一帧的翻面几何，正反面共用同一套公式。 */
+private class FlipFrame {
+    var width = 0f
+    var height = 0f
+    var scale = 1f
+    var visibleWidth = 0f
+    var visibleHeight = 0f
+    var centerX = 0f
+    var centerY = 0f
+    var dip = 0f
+
+    fun update(
+        p: Float,
+        cardLeft: Float,
+        cardTop: Float,
+        cardWidth: Float,
+        cardHeight: Float,
+        screenWidth: Float,
+        screenHeight: Float,
+    ) {
+        val grown = flipGrow(p)
+        width = cardWidth + (screenWidth - cardWidth) * grown
+        height = cardHeight + (screenHeight - cardHeight) * grown
+        // 缩放基准取宽度：grow = 0 时正好是卡片宽，grow = 1 时正好整屏
+        scale = if (screenWidth > 0f) (width / screenWidth).coerceAtLeast(0.0001f) else 1f
+        dip = cardWidth * FLIP_DIP_RATIO * sin(PI.toFloat() * p)
+        visibleWidth = width / scale
+        visibleHeight = height / scale
+        val startX = cardLeft + cardWidth / 2f
+        val startY = cardTop + cardHeight / 2f
+        centerX = startX + (screenWidth / 2f - startX) * grown + dip
+        centerY = startY + (screenHeight / 2f - startY) * grown
+    }
+}
+
+/** 落点页的可见窗口：宽度从卡片长到整屏，圆角同步收到卡片圆角。 */
+private class FlipRevealShape(
+    private val progress: () -> Float,
+    private val cardWidth: Float,
+    private val cardHeight: Float,
+    private val screenWidth: Float,
+    private val screenHeight: Float,
+    private val cornerPx: Float,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val p = progress()
+        val grown = flipGrow(p)
+        val width = cardWidth + (screenWidth - cardWidth) * grown
+        val height = cardHeight + (screenHeight - cardHeight) * grown
+        val scale = if (screenWidth > 0f) {
+            (width / screenWidth).coerceAtLeast(0.0001f)
+        } else {
+            1f
+        }
+        val w = width / scale
+        val h = height / scale
+        val r = (cornerPx / scale).coerceIn(0f, min(w, h) / 2f)
+        return Outline.Rounded(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = w,
+                bottom = h,
+                topLeftCornerRadius = CornerRadius(r, r),
+                topRightCornerRadius = CornerRadius(r, r),
+                bottomRightCornerRadius = CornerRadius(r, r),
+                bottomLeftCornerRadius = CornerRadius(r, r),
+            ),
+        )
+    }
+}
+
+/** 正面卡的圆角：外层 scaleX/scaleY 会把圆角一起拉长，这里按两个轴各自补偿。 */
+private class FlipCardShape(
+    private val progress: () -> Float,
+    private val cardWidth: Float,
+    private val cardHeight: Float,
+    private val screenWidth: Float,
+    private val screenHeight: Float,
+    private val cornerPx: Float,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val p = progress()
+        val sx = (cardWidth + (screenWidth - cardWidth) * flipGrow(p)) / cardWidth.coerceAtLeast(1f)
+        val sy = (cardHeight + (screenHeight - cardHeight) * flipGrow(p)) / cardHeight.coerceAtLeast(1f)
+        return Outline.Rounded(
+            RoundRect(
+                Rect(Offset.Zero, size),
+                CornerRadius(
+                    (cornerPx / sx).coerceIn(0f, size.width / 2f),
+                    (cornerPx / sy).coerceIn(0f, size.height / 2f),
+                ),
+            ),
+        )
+    }
+}
+
 /**
- * 翻转层：下一页从背后转进来。
+ * 翻面层：把 [card] 那块卡片「拎起来」翻个面，长成整屏的下一页。
  *
- * 与正页共用同一块「翻转的卡」：正面 0 → -180°，背面 -180° → 0°，都在 90° 处换手，
- * 中间叠一点缩放和压暗，转起来的立体感才立得住。
+ * 与课程表语言卡翻设置页同构：正面绕 Y 轴 0° → -180°，背面 -180° → -360°，90° 处换手；
+ * 卡片宽高同时从卡片尺寸长到整屏，中心从卡片中心平移到屏幕中心，再叠一个
+ * 「先摆出去、后收回来」的 U 型侧摆（dip）。底层解析页由 [MorphLayer] 自己缩到 0.9
+ * 加模糊，这里只用一层黑幕把它按住。
  */
 @Composable
 private fun FlipLayer(
+    progress: () -> Float,
+    card: Rect,
     screenW: Float,
-    flipP: () -> Float,
-    t1: Float,
-    t2: Float,
-    t3: Float,
-    content: @Composable () -> Unit,
+    screenH: Float,
+    t1: () -> Float,
+    t2: () -> Float,
+    t3: () -> Float,
+    front: @Composable () -> Unit,
+    back: @Composable () -> Unit,
 ) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                val f = flipP()
-                if (f <= 0f) {
-                    alpha = 0f
-                    return@graphicsLayer
+    val density = LocalDensity.current
+    val cornerPx = with(density) { FLIP_CARD_CORNER_DP.dp.toPx() }
+    val frame = remember { FlipFrame() }
+
+    val cardW = card.width.coerceAtLeast(1f)
+    val cardH = card.height.coerceAtLeast(1f)
+    val cardWDp = with(density) { cardW.toDp() }
+    val cardHDp = with(density) { cardH.toDp() }
+
+    val revealShape = remember(cardW, cardH, screenW, screenH, cornerPx) {
+        FlipRevealShape(progress, cardW, cardH, screenW, screenH, cornerPx)
+    }
+    val cardShape = remember(cardW, cardH, screenW, screenH, cornerPx) {
+        FlipCardShape(progress, cardW, cardH, screenW, screenH, cornerPx)
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        // 压暗：把下面那页按进去。落定帧不画，避免露出黑色直角
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val p = progress()
+                    if (p < 1f) {
+                        val a = FLIP_DIM * p
+                        if (a > 0.001f) drawRect(Color.Black.copy(alpha = a))
+                    }
+                },
+        )
+
+        // 背面：下一页整页原样画在这里，落定后它就是这一页本身
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = progress()
+                    frame.update(p, card.left, card.top, cardW, cardH, screenW, screenH)
+                    cameraDistance = screenW * FLIP_CAMERA_RATIO
+                    // 轴心跟着可见窗口走，翻转始终绕卡片自身中心
+                    transformOrigin = TransformOrigin(
+                        frame.visibleWidth / 2f / screenW,
+                        frame.visibleHeight / 2f / screenH,
+                    )
+                    scaleX = frame.scale
+                    scaleY = frame.scale
+                    translationX = frame.centerX - frame.visibleWidth / 2f
+                    translationY = frame.centerY - frame.visibleHeight / 2f
+                    // 左边往后压、右边翘起来 = 负向角；背面接着翻回来
+                    rotationY = -180f * (1f + p)
+                    alpha = if (p > 0.5f) 1f else 0f
                 }
-                cameraDistance = screenW * FLIP_CAMERA_RATIO
-                transformOrigin = TransformOrigin(0.5f, 0.5f)
-                rotationY = -180f * (1f - f)
-                val s = 1f - 0.06f * sin(PI.toFloat() * f)
-                scaleX = s
-                scaleY = s
-                alpha = if (f > 0.5f) 1f else 0f
-            }
-            .drawWithContent {
-                // 与正页同一圈圆角：换手那一刻两面的形状才对得上
-                val radius = FLIP_CORNER_DP.dp.toPx() * sin(PI.toFloat() * flipP())
-                if (radius < 0.5f) {
-                    drawContent()
-                    return@drawWithContent
+                .clip(revealShape)
+                .drawBehind { drawAurora(t1(), t2(), t3()) },
+        ) {
+            back()
+        }
+
+        // 正面：被拎起来的那张卡。落定后 alpha = 0 退出命中测试
+        Box(
+            Modifier
+                .offset { IntOffset(card.left.roundToInt(), card.top.roundToInt()) }
+                .size(cardWDp, cardHDp)
+                .graphicsLayer {
+                    val p = progress()
+                    frame.update(p, card.left, card.top, cardW, cardH, screenW, screenH)
+                    cameraDistance = screenW * FLIP_CAMERA_RATIO
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    rotationY = -180f * p
+                    // 与背面同一条尺寸曲线，p = 0.5 交接时两面尺寸一致
+                    scaleX = frame.width / cardW
+                    scaleY = frame.height / cardH
+                    translationX = frame.dip
+                    alpha = if (p <= 0.5f) 1f else 0f
                 }
-                val card = ContinuousRoundedRectangle(
-                    radius.coerceAtMost(min(size.width, size.height) / 2f),
-                )
-                val outline = card.createOutline(size, LayoutDirection.Ltr, this)
-                clipPath(Path().apply { addOutline(outline) }) {
-                    this@drawWithContent.drawContent()
-                }
-            }
-            .drawBehind { drawAurora(t1, t2, t3) },
-    ) {
-        content()
+                .clip(cardShape),
+        ) {
+            front()
+        }
     }
 }
 
@@ -614,7 +799,7 @@ private fun SourceButtonSnapshot(
                 val s = 1f + 0.45f * p
                 scaleX = s
                 scaleY = s
-                alpha = 1f - ((p - 0.1f) / 0.5f).coerceIn(0f, 1f)
+                alpha = 1f - morphFade(p)
             },
     ) {
         Box(
@@ -681,7 +866,7 @@ private fun WelcomePage(
     bigAlpha: Float,
     footerProgress: Float,
     arrowAlpha: Float,
-    onButtonRect: (Rect) -> Unit,
+    onButtonCoords: (LayoutCoordinates) -> Unit,
     onNext: () -> Unit,
 ) {
     Column(
@@ -744,7 +929,7 @@ private fun WelcomePage(
             entrance = footerProgress,
             arrowAlpha = arrowAlpha,
             enabled = footerProgress > 0.9f,
-            onButtonRect = onButtonRect,
+            onButtonCoords = onButtonCoords,
             onClick = onNext,
         )
     }
@@ -759,8 +944,12 @@ private fun FeaturePage(
     enabled: Boolean,
     onNext: () -> Unit,
     lastPage: Boolean = false,
-    // 末页用：按钮在屏幕上的位置，交给底栏做出发点
-    onButtonRect: ((Rect) -> Unit)? = null,
+    // 解析页用：截图卡片在屏幕上的坐标，翻面的源矩形
+    onCardCoords: ((LayoutCoordinates) -> Unit)? = null,
+    // 解析页用：翻面开始后原卡片淡出，避免和飞出去的那张重影
+    cardAlpha: () -> Float = { 1f },
+    // 末页用：按钮在屏幕上的坐标，底栏从这里落下去
+    onButtonCoords: ((LayoutCoordinates) -> Unit)? = null,
 ) {
     Column(
         Modifier
@@ -780,24 +969,10 @@ private fun FeaturePage(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .shadow(
-                            elevation = 30.dp,
-                            shape = RoundedCornerShape(26.dp),
-                            ambientColor = AuroraPurple.copy(alpha = 0.4f),
-                            spotColor = AuroraPurple.copy(alpha = 0.4f),
-                        )
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(Color.White.copy(alpha = 0.85f))
-                        .padding(10.dp),
+                        .graphicsLayer { alpha = cardAlpha() }
+                        .onGloballyPositioned { onCardCoords?.invoke(it) },
                 ) {
-                    Image(
-                        painter = painterResource(imageRes),
-                        contentDescription = title,
-                        contentScale = ContentScale.FillWidth,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp)),
-                    )
+                    GuideImageCard(imageRes = imageRes, modifier = Modifier.fillMaxWidth())
                 }
                 Text(
                     title,
@@ -820,7 +995,38 @@ private fun FeaturePage(
             lastPage = lastPage,
             enabled = enabled,
             onClick = onNext,
-            onButtonRect = onButtonRect,
+            onButtonCoords = onButtonCoords,
+        )
+    }
+}
+
+/**
+ * 白色圆角卡片 + 实拍图。翻面时同一份内容被「拎起来」当正面卡，所以单独抽出来复用。
+ */
+@Composable
+private fun GuideImageCard(
+    imageRes: Int,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .shadow(
+                elevation = 30.dp,
+                shape = RoundedCornerShape(26.dp),
+                ambientColor = AuroraPurple.copy(alpha = 0.4f),
+                spotColor = AuroraPurple.copy(alpha = 0.4f),
+            )
+            .clip(RoundedCornerShape(26.dp))
+            .background(Color.White.copy(alpha = 0.85f))
+            .padding(10.dp),
+    ) {
+        Image(
+            painter = painterResource(imageRes),
+            contentDescription = null,
+            contentScale = ContentScale.FillWidth,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp)),
         )
     }
 }
@@ -835,7 +1041,7 @@ private fun PageFooter(
     entrance: Float = 1f,
     arrowAlpha: Float = 1f,
     enabled: Boolean = true,
-    onButtonRect: ((Rect) -> Unit)? = null,
+    onButtonCoords: ((LayoutCoordinates) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Box(
@@ -851,7 +1057,7 @@ private fun PageFooter(
         CircleGlassButton(
             lastPage = lastPage,
             enabled = enabled,
-            onRect = onButtonRect,
+            onCoords = onButtonCoords,
             onClick = onClick,
         )
     }
@@ -862,12 +1068,12 @@ private fun PageFooter(
 private fun CircleGlassButton(
     lastPage: Boolean,
     enabled: Boolean = true,
-    onRect: ((Rect) -> Unit)? = null,
+    onCoords: ((LayoutCoordinates) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Box(
         Modifier
-            .onGloballyPositioned { coords -> onRect?.invoke(coords.boundsInRoot()) }
+            .onGloballyPositioned { onCoords?.invoke(it) }
             .size(ButtonSize)
             .shadow(
                 elevation = 20.dp,

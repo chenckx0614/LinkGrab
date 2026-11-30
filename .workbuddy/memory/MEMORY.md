@@ -35,12 +35,19 @@
 - **压暗只给被盖住的页**：pop 时离场页不得压暗。判断靠 AppNavigation 自己维护的访问栈（`routeStackState` + `navIsPopState` + `previousRouteState`），**不要**用 `navController.currentBackStack`（目的地回调那一瞬可能还没刷新，push 会被误判成 pop）。
 - 下拉统一走 `ui/glass/NexioMenu.kt`（薄封装 nexioui `OverlayDropdownPopup`）；LinkGrab 只在根部提供 `LocalNexioRootDialogStates`，`NexioPopupHost` 必须同时画 root 和 local 两份列表，否则下拉永远不显示。
 
-## 引导页（GuideScreen）
+## 引导页（GuideScreen，3.4.20 起）
 - 三页：欢迎（超大数字「4」代表 4.0 版本）→ 解析（guide_parse.png）→ 历史（guide_history.png，末页按钮是对勾）。
-- 翻页学课程表：不透明圆角卡片（46dp→0，spring）放大铺满，旧页 180ms 淡出；卡片必须自己画极光背景（`drawAurora`），否则会透出上一页文字。
+- 两段转场照课程表 oobe（`/tmp/hs2/.../activities/oobe`）的机制重做，几何公式来自 NexioUI（Apache-2.0）自己重写，AGPL 的 arcBend 曲面 shader 没搬：
+  - 0→1 **从按钮长成整页**：缩放 `按钮宽/屏宽`→1，位移把按钮中心送到屏幕中心，裁切高度从按钮高长到整屏。**裁切形状是重点：前 40% 一直是正圆**（直径 = 页面当前可见高度，圆心在页面顶边中点），40% 之后才横向撑满、圆角收到直角（`k=(p-0.4)/0.6`）。内容 40% 时淡入完；源按钮跟页面顶边走、放大 1.45 倍淡出；下层欢迎页缩到 0.9 + 模糊 12dp + 黑幕 0.5（**铺满那一帧撤黑幕**）。
+  - 1→2 **整块卡片翻面**：源卡是解析页那张截图卡的 rect。正面 0→-180、背面 -180→-360，90° 换手（Compose 无背面剔除，alpha 必须切）；宽高按 smoothstep 从卡片长到整屏，中心平移到屏幕中心，叠 U 型侧摆 `cardW*0.25*sin(πp)`；透视 `cameraDistance = 屏宽*0.1`。下层解析页同步缩到 0.9 + 模糊 + 黑幕 0.5 当背景。
+  - 侧摆比例别给 0.5（课程的卡是 1000×134 的窄条）：我们的卡 922×669，0.5 会甩出屏幕；0.25 刚好。
+  - 原卡片要在翻面开始后迅速淡出（0→0.18），否则和飞出去的那张重影。
+- 源矩形（按钮 / 截图卡 / 完成按钮）一律**在点击那一刻**读 `LayoutCoordinates.boundsInRoot()`，不要用 onGloballyPositioned 里当场存下来的 Rect——那时图层还带着缩放，会取到缩小后的值。
+- 每页必须自己画极光背景（`drawAurora`），否则翻页会透出上一页文字。
 - 文字用深靛蓝 `GuideInk #38325E`：背景是浅色弥散渐变，白字读不清。
 - 底部按钮是白色圆形玻璃按钮（末页对勾），已去掉进度圆点；完成时背景模糊 + 白纱展开，底栏从按钮 Rect 落位（barEntryFrom）。
 - guide_shown 语义：key 不存在（首次安装）才显示。
+- **验证动画的正确姿势**：`adb shell settings put global animator_duration_scale 10` 能把课程表这类 Compose 动画一起放慢（参考应用不能改代码，只能这样抓帧）；自己的包则临时把常量放大到 1500/4000ms。整屏 3D 合成时模拟器掉帧严重（1600ms 只落 2 帧），翻面要放到 4000ms 才够看；`screencap` 单次 0.5-1s 一样抓不住。
 
 ## 已知教训
 - 不要尝试引入 miuix 整体替换 UI（fork 深度耦合课程表项目，已回退）。
