@@ -24,7 +24,13 @@
 - 四档材质 `GlassMaterialLevel`（SOFT 柔光 / LIQUID 液态 / FROSTED 清透磨砂 / NONE 无材质），设置键 `material` 0~3；材质档位必须进 `remember` key。
 - 每块玻璃的 shader key 必须独占（库按 key 全进程共享 RuntimeShader，共用会串尺寸/圆角），用胶水层键池。
 - **Compose 实际版本是 1.11.1**（不是 BOM 名义上的 1.8.2），靠 `app/build.gradle.kts` 的 `constraints {}` 钉住，别删、别为此换 BOM。
-- **许可证红线**：hyper_schedule 是 AGPL-3.0，代码一律不搬；可搬的只有 NexioUI / SoftGlass（Apache-2.0）。NexioUI 子集已内置 `com.haooz.nexioui`（3.4.12），主界面底栏就是它的 `BottomBar`，随材质档位换样式；底栏样式切换功能已删除，不要再加回来。
+- **液态档底栏（3.4.25）**：`ui/glass/IosLiquidBottomBar.kt` 的 `IosLiquidBottomTabs`。选中感只来自滑块那块玻璃，**图标全程一个颜色**（不要改成变蓝/变实色）。结构 = 可见层（整条玻璃 + 全部页签）+ 玻璃滑块（垫一层实色底）+ **复写层**（`LocalIosBottomTabSelectedOnly`，只画 `sliderIndex` 那一项，`translationX = (value - sliderIndex) * tabWidth`）。复写层很关键：图标得装在滑块里跟着走，不能只在原地变个色。
+- **别照搬课程表的「录制副本 + 滑块采样」**（3.4.25 试过、跑不通）：捕获层 `layerBackdrop` 录图标、滑块采样 combined(page, tabs) 再用折射 shader 输出 —— 玻璃 shader 会改写采样结果的 alpha，滑块永远半透明，把下面可见层那份图标透出来，和折射偏移过的那份错开成重影。只有用纯 lens shader（原样输出 alpha）才成立。
+- 三列通栏时**滑块不能整体放大**：它离胶囊左端只有 4dp，按课程表放大 1.38 倍会直接飞出胶囊，左端露出一块多余的玻璃。按压的放大感交给图标（1.22 倍），滑块只保留拖动方向的橡皮筋拉伸。整条胶囊也不要按压缩放，会让左端露出暗角。
+- 滑块折射带收窄到 `LiquidLens(3.dp, 6.dp)`：默认 10/42 是给大面板定的，对 48dp 高的滑块太猛，边缘会推出亮斑。
+- **验证前先确认材质档**：默认 `material = 0` 是柔光档，走 nexioui `BottomBar`（窄胶囊），根本不是这个底栏。重装应用后必须先去「我的 → 应用材质效果」切到液态玻璃，否则改了半天看的是另一个组件（3.4.25 为此白折腾一小时）。
+- **许可证红线**：hyper_schedule 是 AGPL-3.0，代码一律不搬；可搬的只有 NexioUI / SoftGlass（Apache-2.0）。NexioUI 子集已内置 `com.haooz.nexioui`（3.4.12），主界面底栏默认就是它的 `BottomBar`，随材质档位换样式；底栏样式切换功能已删除，不要再加回来。
+- **液态档底栏是特例**（3.4.24）：`GlassMaterialLevel.LIQUID` 走 `ui/glass/IosLiquidBottomBar.kt`（`IosLiquidBottomTabs`，从 3.4.11 那版恢复的类 iOS 悬浮胶囊），其余三档仍走 nexioui `BottomBar`，分流在 `LinkGrabBottomBar` 里。那版恢复后改了三处，别再改回去：① 删掉「染色副本录进采样层 + 玻璃滑块透出」的捕获层（内容会被放大错位、和底下一份叠成重影），选中项改实色、并在滑块之上复写一层（滑块 shader 输出不透明会盖住内容）；② 滑块固定柔光样式，不走液态 shader（折射会把内容拉出残影）；③ 选中项不染色，深色主题白、浅色主题近黑，未选中压到 0.5 alpha。
 - nexioui 控件从 `NexioTheme` + 全局 `NexioMaterial.level` 取值，两者在 `LinkGrabTheme` 里同步。
 - 底栏胶囊点按/翻页一律 `settleTo(..., stretch=false)`：pager 经过中间页会二次 settle，若按当前距离开橡皮筋会把胶囊拉成横穿底栏的长条；跟手拉伸只由拖动期 `onDrag(trailPx)` 提供。`CapsuleSelector` 两条弹簧阻尼比固定 1.0（临界阻尼、不回弹），别调回 0.7x。
 - 更新日志按天展示：`rawRecentLogs` 记发布版本，`recentLogs` 按 date 分组，同一天只留最新版本并合并改动（见 UpdateLogScreen.kt）。
