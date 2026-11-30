@@ -8,6 +8,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -89,9 +90,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 private val AuroraPurple = Color(0xFF9698E7)
 private val AuroraPink = Color(0xFFEEC1DD)
@@ -101,8 +104,26 @@ private val AuroraBase = Color(0xFFFCF8FB)
 /** 引导页文字主色：背景是浅色弥散渐变，白字读不清，改用深靛蓝（同课程表）。 */
 private val GuideInk = Color(0xFF38325E)
 
-/** 收尾白纱的推进曲线。 */
-private val GuidePushEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+/**
+ * 收尾缩放的曲线：阻尼 0.65、角频率 10.5 的欠阻尼阶跃响应。
+ * 缩小到 0.8 时会轻微过冲再落定，比线性收进去有「被推回去」的手感。
+ */
+private val FinishSpringEasing = Easing { f ->
+    if (f <= 0f) {
+        0f
+    } else if (f >= 1f) {
+        1f
+    } else {
+        val damping = 0.65f
+        val omega = 10.5f
+        val omegaD = omega * sqrt(1f - damping * damping)
+        val envelope = exp((-damping * omega * f).toDouble()).toFloat()
+        1f - envelope * (cos(omegaD * f) + damping / sqrt(1f - damping * damping) * sin(omegaD * f))
+    }
+}
+
+/** 收尾淡出的曲线：正弦缓出，开头就走、不拖尾。 */
+private val FinishFadeEasing = Easing { f -> sin(f * PI.toFloat() / 2f) }
 
 /** 形变展开：四次方缓出，起步快、后段收得稳。 */
 private val MorphOpenEasing = Easing { f ->
@@ -152,6 +173,18 @@ private const val FLIP_DIP_RATIO = 0.25f
 /** 内容淡入在形变 40% 处结束。 */
 private const val CONTENT_FADE_END = 0.4f
 
+/** 形变铺满后的圆角（dp）。全程保持圆角，收成直角那一下很硬。 */
+private const val MORPH_END_CORNER_DP = 36f
+
+/** 收尾时长：整层缩到 0.8、模糊、淡出，露出主界面。 */
+private const val FINISH_MILLIS = 360
+
+/** 收尾时整体缩小的比例。 */
+private const val FINISH_SHRINK = 0.2f
+
+/** 收尾时的最大模糊（dp）。 */
+private const val FINISH_BLUR_DP = 8f
+
 /** 内容透明度：40% 进度时完全上屏。 */
 private fun morphFade(p: Float): Float = (p / CONTENT_FADE_END).coerceIn(0f, 1f)
 
@@ -170,11 +203,12 @@ private fun flipGrow(p: Float): Float {
  * 2) 历史：点下一页时，解析页缩到 0.9、变模糊、压暗当背景，那张截图卡片被「拎起来」
  *    沿 U 型轨迹摆出去、边翻边长成整页，落到历史页。
  *
- * 末页对勾 → 背景模糊 + 白纱展开，AppNavigation 按按钮位置让底栏落下去。
+ * 末页对勾 → 整层缩到 0.8、模糊 8dp、淡出，主界面在下面同步弹进来。
  */
 @Composable
 fun GuideScreen(
-    onFinished: (Rect?) -> Unit,
+    onFinishStart: () -> Unit = {},
+    onFinished: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -192,7 +226,6 @@ fun GuideScreen(
     // 源矩形：按点击那一刻的屏幕坐标取，避开图层缩放的干扰
     var arrowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var parseCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var finishCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var buttonRect by remember { mutableStateOf(Rect.Zero) }
     var flipCard by remember { mutableStateOf(Rect.Zero) }
 
@@ -221,15 +254,23 @@ fun GuideScreen(
         titleProgress.animateTo(1f, tween(520))
     }
 
-    // ---- 收尾：模糊 + 白纱展开，然后交棒给主界面 ----
+    // ---- 收尾：整层缩到 0.8 + 模糊 8dp + 淡出，下面的主界面同时弹进来 ----
     var finishing by remember { mutableStateOf(false) }
-    val finishProgress = remember { Animatable(0f) }
-    // 「完成」按钮的位置：底栏从这里落下去
-    var finishButtonRect by remember { mutableStateOf<Rect?>(null) }
+    val finishScale by animateFloatAsState(
+        targetValue = if (finishing) 1f else 0f,
+        animationSpec = tween(FINISH_MILLIS, easing = FinishSpringEasing),
+        label = "guideFinishScale",
+    )
+    val finishAlpha by animateFloatAsState(
+        targetValue = if (finishing) 1f else 0f,
+        animationSpec = tween(FINISH_MILLIS, easing = FinishFadeEasing),
+        label = "guideFinishAlpha",
+    )
+    val finishBlurPx = with(density) { FINISH_BLUR_DP.dp.toPx() }
     LaunchedEffect(finishing) {
         if (finishing) {
-            finishProgress.animateTo(1f, tween(1050, easing = GuidePushEasing))
-            onFinished(finishButtonRect)
+            delay(FINISH_MILLIS.toLong())
+            onFinished()
         }
     }
 
@@ -265,7 +306,8 @@ fun GuideScreen(
             }
 
             else -> {
-                finishButtonRect = finishCoords?.takeIf { it.isAttached }?.boundsInRoot()
+                // 先让主界面开始弹入，再把自己收进屏幕里
+                onFinishStart()
                 finishing = true
             }
         }
@@ -293,10 +335,11 @@ fun GuideScreen(
         val screenW = constraints.maxWidth.toFloat()
         val screenH = constraints.maxHeight.toFloat()
 
-        // 兜底底色：页面缩小 / 淡出时四角露出的仍是引导底色
+        // 兜底底色：页面缩小 / 淡出时四角露出的仍是引导底色（跟着一起淡，露出主界面）
         Box(
             Modifier
                 .fillMaxSize()
+                .graphicsLayer { alpha = 1f - finishAlpha }
                 .drawBehind { drawAurora(t1.value, t2.value, t3.value) },
         )
 
@@ -304,9 +347,15 @@ fun GuideScreen(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val p = finishProgress.value
-                    renderEffect = if (p > 0f) {
-                        BlurEffect(46f * p, 46f * p, TileMode.Decal)
+                    // 收尾：整层（背景、页面、按钮一起）缩到 0.8、模糊、淡出
+                    val s = finishScale
+                    val shrink = 1f - FINISH_SHRINK * s
+                    scaleX = shrink
+                    scaleY = shrink
+                    alpha = 1f - finishAlpha
+                    val r = finishBlurPx * s
+                    renderEffect = if (r > 0.01f) {
+                        BlurEffect(null, r, r, TileMode.Clamp)
                     } else {
                         null
                     }
@@ -386,7 +435,6 @@ fun GuideScreen(
                         subtitle = "随时回看或再次下载已保存的内容",
                         lastPage = true,
                         enabled = flipSettled && !finishing,
-                        onButtonCoords = { finishCoords = it },
                         onNext = { goNext() },
                     )
                 }
@@ -404,32 +452,6 @@ fun GuideScreen(
             }
         }
 
-        // 白纱遮罩：从中心慢慢展开的一圈柔光
-        if (finishing) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .drawBehind {
-                        val p = finishProgress.value
-                        if (p > 0f) {
-                            val c = Offset(size.width / 2f, size.height * 0.42f)
-                            val r = size.width * (0.15f + 1.25f * p)
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.55f * p),
-                                        Color.White.copy(alpha = 0.30f * p),
-                                    ),
-                                    center = c,
-                                    radius = r,
-                                ),
-                                radius = r,
-                                center = c,
-                            )
-                        }
-                    },
-            )
-        }
     }
 }
 
@@ -461,6 +483,7 @@ private fun MorphLayer(
 ) {
     val ratio = if (screenW > 0f) (card.width / screenW).coerceIn(0f, 0.9f) else 0f
     val cardH = card.height
+    val endCornerPx = with(LocalDensity.current) { MORPH_END_CORNER_DP.dp.toPx() }
 
     Box(Modifier.fillMaxSize()) {
         // 压暗下层（不参与缩放裁切）。铺满那一帧就撤掉：此时页面已经全屏盖住
@@ -515,14 +538,15 @@ private fun MorphLayer(
                         .coerceIn(0f, size.height)
                     if (bottom <= 0f) return@drawWithContent
 
-                    // k = 0 时是正圆，k = 1 时是整页直角矩形
+                    // k = 0 时是正圆，k = 1 时是铺满全屏的圆角矩形
                     val k = ((p - CONTENT_FADE_END) / (1f - CONTENT_FADE_END)).coerceIn(0f, 1f)
                     val diameter = min(size.width, bottom)
                     fun lerp(from: Float, to: Float) = from + (to - from) * k
                     val left = lerp((size.width - diameter) / 2f, 0f)
                     val right = lerp((size.width + diameter) / 2f, size.width)
                     val height = lerp(diameter, bottom)
-                    val radius = lerp(diameter / 2f, 0f)
+                    // 圆角收到一个卡片等级的圆角就停住：一路收到直角，中途会明显「变方」
+                    val radius = lerp(diameter / 2f, endCornerPx)
                     val w = right - left
                     if (w <= 0f || height <= 0f) return@drawWithContent
 
@@ -604,6 +628,8 @@ private class FlipRevealShape(
         density: Density,
     ): Outline {
         val p = progress()
+        // 落定后就是这一页本身，不再裁圆角（否则四角会露出被压在后面的解析页）
+        if (p >= 0.999f) return Outline.Rectangle(Rect(Offset.Zero, size))
         val grown = flipGrow(p)
         val width = cardWidth + (screenWidth - cardWidth) * grown
         val height = cardHeight + (screenHeight - cardHeight) * grown
@@ -948,8 +974,6 @@ private fun FeaturePage(
     onCardCoords: ((LayoutCoordinates) -> Unit)? = null,
     // 解析页用：翻面开始后原卡片淡出，避免和飞出去的那张重影
     cardAlpha: () -> Float = { 1f },
-    // 末页用：按钮在屏幕上的坐标，底栏从这里落下去
-    onButtonCoords: ((LayoutCoordinates) -> Unit)? = null,
 ) {
     Column(
         Modifier
@@ -995,7 +1019,6 @@ private fun FeaturePage(
             lastPage = lastPage,
             enabled = enabled,
             onClick = onNext,
-            onButtonCoords = onButtonCoords,
         )
     }
 }

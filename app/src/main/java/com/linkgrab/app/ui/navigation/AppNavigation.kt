@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
@@ -69,9 +70,14 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.Alignment
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -218,9 +224,31 @@ private val navIsPopState = mutableStateOf(false)
 const val WenshushuUrl = "https://www.wenshushu.cn/"
 
 /**
- * 引导页离场：淡出收尾，不做横向推移——引导页更像"一层"而不是"栈里的一页"。
+ * 引导结束进入主界面。[GuideScreen] 是盖在 NavHost 上的一层浮层：它缩到 0.8 +
+ * 模糊 + 淡出的同时，主界面从 1.36 弹回 1（参照课程表 oobe 收尾）。
  */
-private val guideExit: ExitTransition = fadeOut(tween(220, easing = iosEasing))
+private const val MAIN_ENTER_MILLIS = 700
+private const val MAIN_FADE_MILLIS = 230
+private const val MAIN_FADE_DELAY_MILLIS = 60
+private const val MAIN_ENTER_SCALE = 1.36f
+
+/** 主界面弹入的曲线：阻尼 0.65、角频率 10.5 的欠阻尼阶跃响应，过冲一次再收敛。 */
+private val MainEnterSpringEasing = Easing { f ->
+    if (f <= 0f) {
+        0f
+    } else if (f >= 1f) {
+        1f
+    } else {
+        val damping = 0.65f
+        val omega = 10.5f
+        val omegaD = omega * sqrt(1f - damping * damping)
+        val envelope = exp((-damping * omega * f).toDouble()).toFloat()
+        1f - envelope * (cos(omegaD * f) + damping / sqrt(1f - damping * damping) * sin(omegaD * f))
+    }
+}
+
+/** 主界面淡入的曲线：正弦缓出。 */
+private val MainFadeEasing = Easing { f -> sin(f * PI.toFloat() / 2f) }
 
 /** 引导结束进入主界面：淡入 + 轻微放大，避免从右侧硬推进来。 */
 private val guideFinishEnter: EnterTransition =
@@ -493,16 +521,18 @@ fun AppNavigation(
 
     BackHandler(
         enabled = currentDestination?.route != null &&
-            currentDestination?.route != Screen.MainTabs.route &&
-            currentDestination?.route != Screen.Guide.route,
+            currentDestination?.route != Screen.MainTabs.route,
     ) {
         navController.popBackStack()
     }
     val dataLoaded by viewModel.dataLoaded.collectAsState()
-    // 是否正等着跳引导页：设置读出来的那一刻决定，跳到引导页后即清除。
-    var pendingGuide by remember { mutableStateOf(false) }
-    // 从引导页过来时，底栏的出发位置（就是引导页里那根预览条的位置）。
-    var barEntryFrom by remember { mutableStateOf<Rect?>(null) }
+    // 首启引导：不再是导航栈里的一页，而是盖在主界面之上的一层浮层——
+    // 这样它退场时缩下去，下面已经是活着的主界面（课程表 oobe 就是这么做的）。
+    var guideVisible by remember { mutableStateOf(false) }
+    var guideDecided by remember { mutableStateOf(false) }
+    // 主界面入场：引导在的时候先缩到 1.36、透明；引导开始退场时弹回 1。
+    val mainEnterScale = remember { Animatable(1f) }
+    val mainEnterAlpha = remember { Animatable(1f) }
     // 工具箱网页类工具的目标地址（路由不带参数，用状态传递）。
     var toolWebUrl by remember { mutableStateOf<String?>(null) }
     // 网盘直链等需要桌面版网页登录的站点：按入口切换 UA
@@ -552,18 +582,19 @@ fun AppNavigation(
     }
 
     LaunchedEffect(dataLoaded) {
-        if (dataLoaded && !viewModel.guideShown.value) {
-            pendingGuide = true
-            navController.navigate(Screen.Guide.route) {
-                popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
-            }
+        if (!dataLoaded || guideDecided) return@LaunchedEffect
+        if (!viewModel.guideShown.value) {
+            // 先把自己压到 1.36、透明，再亮出引导层：顺序反过来会闪一帧主界面
+            mainEnterScale.snapTo(MAIN_ENTER_SCALE)
+            mainEnterAlpha.snapTo(0f)
+            guideVisible = true
         }
+        guideDecided = true
     }
 
-    // 设置还没读出来、或正在去引导页的路上，用一层与应用背景同色的遮挡盖住
+    // 设置还没读出来、或还没决定要不要显示引导，用一层与应用背景同色的遮挡盖住
     // NavHost。这样首页一帧都不会露出来（以前就是这里闪一下）。
-    val coveringSplash = !dataLoaded ||
-        (pendingGuide && currentDestination?.route != Screen.Guide.route)
+    val coveringSplash = !dataLoaded || !guideDecided
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -581,32 +612,22 @@ fun AppNavigation(
             // 灰块/白块、图片和列表缺一半（同一页面用系统浏览器打开是完整的）。
             // 所以非主标签页一律不进采样层，WebView 页面从此不再被录制。
             val recordNavBackdrop = glassOn && !transitioning && onMainTabs
+            // 主界面入场层：引导在场时缩到 1.36、透明，引导退场时弹回 1
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = mainEnterScale.value
+                        scaleY = mainEnterScale.value
+                        alpha = mainEnterAlpha.value
+                    },
+            ) {
             NavHost(
                 navController = navController,
                 startDestination = Screen.MainTabs.route,
                 modifier = Modifier
                     .fillMaxSize(),
             ) {
-
-            composable(
-                Screen.Guide.route,
-                // 进场直接替换（不做淡入）：这一跳被遮挡层盖着，不能让首页
-                // 在后面透出来；离场才用淡出，给"进入主界面"一个柔和收尾。
-                enterTransition = { EnterTransition.None },
-                exitTransition = { guideExit },
-            ) {
-                GuideScreen(
-                    onFinished = { previewRect ->
-                        viewModel.markGuideShown()
-                        pendingGuide = false
-                        // 记下「完成」按钮的位置，底栏会从那里"落"到屏幕底部。
-                        barEntryFrom = previewRect
-                        navController.navigate(Screen.MainTabs.route) {
-                            popUpTo(Screen.Guide.route) { inclusive = true }
-                        }
-                    }
-                )
-            }
 
             // 三个主标签页共用一个 pager 宿主：随手势 1:1 滑动 + 弹簧吸附；
             // 打开 / 离开详情页仍走 iOS 视差 push/pop（见 iosPage）。
@@ -670,54 +691,14 @@ fun AppNavigation(
             // 跟底层页一起被推走（左移 30% 屏宽）并渐隐——与页面转场同一
             // 时点、同一曲线；pop 回主界面时从让位处滑回原位。退场动画
             // 完成后才真正移除组合（此时新页已盖满全屏，移除无感）。
-            // 底栏"落位"动画：从引导页里那根预览条的位置，缓降到屏幕底部。
-            // 外层 Box 不做任何位移，用来测它就位后的真实位置。
-            var barHomeRect by remember { mutableStateOf<Rect?>(null) }
-            val barShiftX = remember { Animatable(0f) }
-            val barShiftY = remember { Animatable(0f) }
-            val barScale = remember { Animatable(1f) }
-            // 有入场来源时先透明，等拿到目标位置再开始，避免闪一帧。
-            val barAlpha = remember { Animatable(if (barEntryFrom != null) 0f else 1f) }
-
-            LaunchedEffect(barEntryFrom) {
-                val from = barEntryFrom ?: return@LaunchedEffect
-                // 等底栏完成首次布局，才能算位移量。
-                val home = snapshotFlow { barHomeRect }.filterNotNull().first()
-                barShiftX.snapTo(from.center.x - home.center.x)
-                barShiftY.snapTo(from.center.y - home.center.y)
-                barScale.snapTo((from.width / home.width).coerceIn(0.55f, 1.1f))
-                barAlpha.snapTo(0.25f)
-                launch { barAlpha.animateTo(1f, tween(260, easing = iosEasing)) }
-                launch { barScale.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 190f)) }
-                launch { barShiftX.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 190f)) }
-                // 竖直方向更慢更软：像被"放下去"一样沉到底部，带一点点回落。
-                barShiftY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 115f))
-                barEntryFrom = null
-            }
-
             if (dockHidden < 0.999f) Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .onGloballyPositioned { coords ->
-                        barHomeRect = Rect(
-                            coords.positionInRoot(),
-                            Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
-                        )
-                    }
+                Modifier.align(Alignment.BottomCenter)
             ) {
                 Box(
                     Modifier
-                        .offset {
-                            IntOffset(
-                                barShiftX.value.roundToInt(),
-                                barShiftY.value.roundToInt(),
-                            )
-                        }
                         .graphicsLayer {
                             translationY = size.height * dockHidden
-                            scaleX = barScale.value
-                            scaleY = barScale.value
-                            alpha = barAlpha.value * (1f - dockHidden)
+                            alpha = 1f - dockHidden
                         }
                 ) {
                 // 点底栏翻页期间锁定目标页：直接读 currentPage 时，跨格动画经过中间页
@@ -850,9 +831,38 @@ fun AppNavigation(
                 )
             }
         }
+            } // 主界面入场层
             // 遮挡层（见 coveringSplash）：铺在 NavHost 之上，盖住还没轮到出场的内容。
             if (coveringSplash) {
                 Box(Modifier.fillMaxSize().background(iosBackground()))
+            }
+            // 首启引导：盖在主界面之上的一层浮层（不是导航栈里的一页）
+            if (guideVisible) {
+                GuideScreen(
+                    onFinishStart = {
+                        // 引导缩下去的同时，主界面从 1.36 弹回 1、淡入
+                        pagerScope.launch {
+                            launch {
+                                mainEnterAlpha.animateTo(
+                                    1f,
+                                    tween(
+                                        MAIN_FADE_MILLIS,
+                                        delayMillis = MAIN_FADE_DELAY_MILLIS,
+                                        easing = MainFadeEasing,
+                                    ),
+                                )
+                            }
+                            mainEnterScale.animateTo(
+                                1f,
+                                tween(MAIN_ENTER_MILLIS, easing = MainEnterSpringEasing),
+                            )
+                        }
+                    },
+                    onFinished = {
+                        viewModel.markGuideShown()
+                        guideVisible = false
+                    },
+                )
             }
         }
     }
