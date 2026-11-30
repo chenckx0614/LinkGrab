@@ -49,6 +49,7 @@
 - **收尾进入主界面（3.4.21 起，照课程表 oobe）**：引导页不再是导航栈里的一页，而是**盖在 NavHost 上的浮层**（`guideVisible` 状态 + `guideDecided`），这样它退场时下面已经是活着的主界面。收尾 = 整层缩到 0.8（`FINISH_SHRINK 0.2`）+ 模糊 8dp + 淡出，360ms（缩放走欠阻尼弹簧曲线，淡出走 sinOut，四角跟屏幕圆角对齐）；同时主界面从 1.36 弹回 1（700ms 同一条弹簧曲线）、alpha 0→1（230ms，延迟 60ms，sinOut）。为此删掉了原来的白纱遮罩和底栏 `barEntryFrom` 落位动画。
 - 主界面入场要先 `snapTo(1.36/0)` 再显示引导层，顺序反过来会闪一帧主界面；没引导页时两个 Animatable 保持 1，冷启动不会多一次淡入。
 - 翻面层落定（p≥1）必须停止裁圆角（`Outline.Rectangle`），否则四角会露出被压在后面的解析页。
+- **返回上一页（3.4.22 起）**：`goBack()` 把去程那条动画倒着播（flipP / morphP+morphTy 回到 0），`page` 在动画落定那一刻才改——翻面层自己从整页缩回卡片，落定时背面已换回正面、与解析页那张卡完全重合，切页不跳。系统返回走 `BackHandler(enabled = page > 0 && !finishing)`，第一页交回系统（退出应用）。用 `navigating` 挡住翻页途中的重复触发，否则两条动画会抢同一个 Animatable。回程**不能**复用 `MorphOpenEasing`（四次方缓出，倒放 value=(1-f)^4，一开头就塌掉再慢慢挪），要用 `FastOutSlowInEasing`。
 - guide_shown 语义：key 不存在（首次安装）才显示。
 - **验证动画的正确姿势**：`adb shell settings put global animator_duration_scale 10` 能把课程表这类 Compose 动画一起放慢（参考应用不能改代码，只能这样抓帧）；自己的包则临时把常量放大到 1500/4000ms。整屏 3D 合成时模拟器掉帧严重（1600ms 只落 2 帧），翻面要放到 4000ms 才够看；`screencap` 单次 0.5-1s 一样抓不住。
 
