@@ -20,20 +20,18 @@
 - 颜色 / 透明度等不挪位置的属性照常淡入淡出（tween / animate*AsState）。
 
 ## 玻璃材质（3.4.11 起，单套界面）
-- 只有一套柔光玻璃界面，`LocalUnifiedUi` 已删；玻璃统一走源码内置的 SoftGlass（`com.haooz.softglass`，Apache-2.0），胶水层在 `ui/glass/SoftGlassSurface.kt`。**不要重新引入 Kyant backdrop/shapes/capsule，也不要重新引入 YINU shader（AGPL）**。
+- 只有一套柔光玻璃界面，`LocalUnifiedUi` 已删；玻璃统一走源码内置的 SoftGlass（`com.haooz.softglass`，Apache-2.0），胶水层在 `ui/glass/SoftGlassSurface.kt`。**不要重新引入 Kyant shapes/capsule，也不要重新引入 YINU shader（AGPL）**；Kyant backdrop 是例外，只在液态档底栏用（见下条），其他玻璃仍然不许走它。
 - 四档材质 `GlassMaterialLevel`（SOFT 柔光 / LIQUID 液态 / FROSTED 清透磨砂 / NONE 无材质），设置键 `material` 0~3；材质档位必须进 `remember` key。
 - 每块玻璃的 shader key 必须独占（库按 key 全进程共享 RuntimeShader，共用会串尺寸/圆角），用胶水层键池。
 - **Compose 实际版本是 1.11.1**（不是 BOM 名义上的 1.8.2），靠 `app/build.gradle.kts` 的 `constraints {}` 钉住，别删、别为此换 BOM。
-- **液态档底栏（3.4.26）**：`ui/glass/IosLiquidBottomBar.kt` 的 `IosLiquidBottomTabs`。**宽度按每格占屏 0.21 取**（`LinkGrabBottomBar` 的 `TAB_WIDTH_FRACTION`，3 格 = 屏宽 63%，居中悬浮），跟 nexioui `BottomBar` 同一个密度；不要改回 `fillMaxWidth()` 通栏——用户为此否掉过两版。选中感只来自滑块那块玻璃，**图标全程一个颜色**（不要改成变蓝/变实色）。结构 = 可见层（整条玻璃 + 全部页签）+ 玻璃滑块 + **复写层**（`LocalIosBottomTabSelectedOnly`，只画 `sliderIndex` 那一项，`translationX = (value - sliderIndex) * tabWidth`）。复写层很关键：图标得装在滑块里跟着走，不能只在原地变个色。
-- 滑块**不垫实色底**（3.4.26）：垫了就是一块灰胶，课程表是玻璃压深一档（`surface` 里 6% 黑 / 深色 10% 白）。
-- **图标永远画在两层玻璃之上**（3.4.27 定，别再改回「图标装进滑块」）：顺序是 ① 整条玻璃（空 Box 只画玻璃）→ ② 滑块玻璃 → ③ 全部页签。滑块只是从图标底下滑过去，谁被它盖住谁在按压时放大（`LocalIosBottomTabScale` 现在收 `(Int) -> Float`，参数是页签下标）。早前把图标画进滑块里（复写层 `translationX = (value - index) * tabWidth`）有两个必然的 bug：换页途中图标身份会半路换掉；跟可见层那份叠成重影还得靠淡出来遮，而淡出公式写错（`1 - 距离`）会让隔一格之外的图标全透明——用户看到的现象就是「只有当前那一页的图标在，其他都不显示」。
-- 页签**不要 `clip(ContinuousCapsule)`**：按压缩放超出本格时会被自己的裁剪啃掉一块。
-- **别照搬课程表的「录制副本 + 滑块采样」**（3.4.25 试过、跑不通）：捕获层 `layerBackdrop` 录图标、滑块采样 combined(page, tabs) 再用折射 shader 输出 —— 玻璃 shader 会改写采样结果的 alpha，滑块永远半透明，把下面可见层那份图标透出来，和折射偏移过的那份错开成重影。只有用纯 lens shader（原样输出 alpha）才成立。
-- 滑块**按压缩放只能到 1.14**（3.4.26 定）：课程表是 1.39，但它是采样玻璃、鼓出胶囊还是玻璃；我们是叠在胶囊上的第二块玻璃，1.39 会从两端甩出一块多余的灰片。放大感交给里面那份图标（1.28 倍）。整条胶囊也不要按压缩放，会让左端露出暗角。
-- 滑块折射带收窄到 `LiquidLens(3.dp, 6.dp)`：默认 10/42 是给大面板定的，对 48dp 高的滑块太猛，边缘会推出亮斑。
+- **液态档底栏（3.4.28 起）= 3.1.0 那版原样搬回**：`ui/glass/LiquidGlassBottomBar.kt` 的 `LiquidGlassBottomTabs`，走 Kyant backdrop（已加回 `io.github.kyant0:backdrop:2.0.0`，Apache-2.0，**只给液态档底栏用**；SoftGlass 是它的 fork，但没把 lens / 色散暴露成独立 effect，拿 softGlass 硬凑做不出液体感）。结构 = ① 可见层（玻璃胶囊 + 普通颜色页签）② 捕获层（`alpha(0f)` + `layerBackdrop`，页签染成 accent 色，屏幕上看不见，只透过滑块折射显形）③ 玻璃滑块（采样 `rememberCombinedBackdrop(page, tabs)`，色散 lens + 高光/投影/内阴影 + 速度形变）。**选中项的实色就是捕获层透过折射显形**，别再改成「复写层画选中项」——换页途中会半路换图标，还会和可见层那份重影。
+- 宽度仍是每格占屏 0.21（`TAB_WIDTH_FRACTION`，3 格 = 屏宽 63%，居中悬浮）；通栏被用户否过两次，别改回 `fillMaxWidth()`。
+- 采样层不重复录：SoftGlass 的 `GlassBackdrop` 与 Kyant `Backdrop` 接口同构，`GlassBackdropAsKyant` 纯转发，两个库共用同一份全屏录制层。
+- 短胶囊下必须收敛放大：滑块横向缩放压到四成（`1 + (scaleX - 1) * 0.4`）、`pressedScale` 1.2、折射带 `lens(5.dp, 9.dp)`。原版等比 1.39 + 10/14 是给通栏定的，挪到 63% 短胶囊会从两端甩出一块悬空玻璃，还把贴近滑块底边的文字拉出一条重影。
+- 深色：容器 `#0A0A0A` 0.34、选中块 `Black` 0.14、描边 `White` 0.14。**不要再加深**：0.72 会把 blur 采样盖死成一块纯黑塑料板，用户明确要求「要有模糊，不能纯黑」。
+- 页签**不要 `clip(ContinuousCapsule)`**：捕获层放大超出本格时会被自己的裁剪啃掉一块。
 - **验证前先确认材质档**：默认 `material = 0` 是柔光档，走 nexioui `BottomBar`（窄胶囊），根本不是这个底栏。重装应用后必须先去「我的 → 应用材质效果」切到液态玻璃，否则改了半天看的是另一个组件（3.4.25 为此白折腾一小时）。
 - **许可证红线**：hyper_schedule 是 AGPL-3.0，代码一律不搬；可搬的只有 NexioUI / SoftGlass（Apache-2.0）。NexioUI 子集已内置 `com.haooz.nexioui`（3.4.12），主界面底栏默认就是它的 `BottomBar`，随材质档位换样式；底栏样式切换功能已删除，不要再加回来。
-- **液态档底栏是特例**（3.4.24）：`GlassMaterialLevel.LIQUID` 走 `ui/glass/IosLiquidBottomBar.kt`（`IosLiquidBottomTabs`，从 3.4.11 那版恢复的类 iOS 悬浮胶囊），其余三档仍走 nexioui `BottomBar`，分流在 `LinkGrabBottomBar` 里。那版恢复后改了三处，别再改回去：① 删掉「染色副本录进采样层 + 玻璃滑块透出」的捕获层（内容会被放大错位、和底下一份叠成重影），选中项改实色、并在滑块之上复写一层（滑块 shader 输出不透明会盖住内容）；② 滑块固定柔光样式，不走液态 shader（折射会把内容拉出残影）；③ 选中项不染色，深色主题白、浅色主题近黑，未选中压到 0.5 alpha。
 - nexioui 控件从 `NexioTheme` + 全局 `NexioMaterial.level` 取值，两者在 `LinkGrabTheme` 里同步。
 - 底栏胶囊点按/翻页一律 `settleTo(..., stretch=false)`：pager 经过中间页会二次 settle，若按当前距离开橡皮筋会把胶囊拉成横穿底栏的长条；跟手拉伸只由拖动期 `onDrag(trailPx)` 提供。`CapsuleSelector` 两条弹簧阻尼比固定 1.0（临界阻尼、不回弹），别调回 0.7x。
 - 更新日志按天展示：`rawRecentLogs` 记发布版本，`recentLogs` 按 date 分组，同一天只留最新版本并合并改动（见 UpdateLogScreen.kt）。
