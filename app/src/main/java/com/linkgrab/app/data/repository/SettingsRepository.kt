@@ -35,7 +35,8 @@ class SettingsRepository(private val context: Context) {
     }
 
     val colorMode: Flow<Int> = context.dataStore.data.map { preferences ->
-        preferences[COLOR_MODE_KEY] ?: 0
+        // 默认浅色：装完就是白底，想要深色或跟随系统自己在设置里选
+        preferences[COLOR_MODE_KEY] ?: 1
     }
 
     /** 玻璃材质档，默认柔光。旧的主题键（visual_style）不再读取：两套界面已并成一套。 */

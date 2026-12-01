@@ -32,7 +32,7 @@ val LocalColorMode = compositionLocalOf { 0 }
  */
 @Composable
 fun LinkGrabTheme(
-    colorMode: Int = 0,
+    colorMode: Int = 1,
     material: GlassMaterialLevel? = null,
     monetColor: Boolean = false,
     content: @Composable () -> Unit,

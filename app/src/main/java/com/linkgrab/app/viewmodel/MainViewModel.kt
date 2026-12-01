@@ -66,7 +66,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _navigateToResult = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val navigateToResult: SharedFlow<Unit> = _navigateToResult.asSharedFlow()
 
-    private val _colorMode = MutableStateFlow(0)
+    // 与 SettingsRepository 的默认值一致：先按浅色画，读到设置再改
+    private val _colorMode = MutableStateFlow(1)
     val colorMode: StateFlow<Int> = _colorMode.asStateFlow()
     /** 玻璃材质档；设置读出来之前是 null，主题先按柔光档画。 */
     private val _material = MutableStateFlow<GlassMaterialLevel?>(null)

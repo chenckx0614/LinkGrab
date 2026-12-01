@@ -198,6 +198,9 @@ private const val MATERIAL_CARD_ASPECT = 5.4f
 /** 材质卡的透视相机距离（dp）：太小会甩出画面，太大就退化成平面缩放。 */
 private const val MATERIAL_CARD_CAMERA_DP = 110f
 
+/** 材质卡翻入时的起始侧摆角度（度），绕左边为轴。 */
+private const val MATERIAL_CARD_SWING = 78f
+
 /** 内容淡入在形变 40% 处结束。 */
 private const val CONTENT_FADE_END = 0.4f
 
@@ -1178,13 +1181,13 @@ private fun MaterialPage(
 }
 
 /**
- * 一张材质卡 + 底下的小字名字。
+ * 一张材质实拍 + 底下的小字名字。
  *
- * 翻面走的是和页面转场同一套语言：正面是一张写着名字的白卡，绕 Y 轴 0° → -180° 转走，
- * 90° 处换手，背面（实拍）从 -180° 接着转到 -360°（= 回正）。所以读起来是
- * 「卡片翻个身、露出这一档的样子」，而不是缩成一条再淡进来。
+ * 截图自己裁圆角直接铺在渐变上，外面不再套白卡——截图本身就带背景，
+ * 再包一层就是「图里套图」，看着脏。
  *
- * 两面必须分开画：Compose 没有背面剔除，单层转过 90° 后内容会镜像。
+ * 翻入 = 以**左边为轴**从 -78° 转正：一开始就看得见，边扫边正，像一扇门推开，
+ * 不做缩放也不做淡入。四张依次错峰，读起来是一张张立起来。
  */
 @Composable
 private fun MaterialCard(
@@ -1197,8 +1200,7 @@ private fun MaterialCard(
 ) {
     val isSelected = level == selected
     val density = LocalDensity.current
-    val shape = RoundedCornerShape(16.dp)
-    val faceShape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(12.dp)
     val e = FastOutSlowInEasing.transform(enter)
 
     Column(
@@ -1209,69 +1211,34 @@ private fun MaterialCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(MATERIAL_CARD_ASPECT)
-                // 翻到一半时轻轻抬起来一点，落定回到原位：翻牌的手感
-                .graphicsLayer { translationY = -sin(PI.toFloat() * e) * 5f * density.density }
+                .graphicsLayer {
+                    rotationY = -MATERIAL_CARD_SWING * (1f - e)
+                    // 左边缘当门轴：卡片从左边立起来，不是原地缩小
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                    cameraDistance = MATERIAL_CARD_CAMERA_DP * density.density
+                }
+                .shadow(
+                    elevation = if (isSelected) 14.dp else 7.dp,
+                    shape = shape,
+                    ambientColor = AuroraPurple.copy(alpha = 0.55f),
+                    spotColor = AuroraPurple.copy(alpha = 0.55f),
+                )
+                .then(
+                    if (isSelected) {
+                        Modifier.border(1.5.dp, iosBlue().copy(alpha = 0.8f), shape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .clip(shape)
                 .clickable(enabled = enabled) { onSelect(level) },
         ) {
-            // 正面：写着名字的白卡，0° → -180° 转走
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .graphicsLayer {
-                        rotationY = -180f * e
-                        transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        cameraDistance = MATERIAL_CARD_CAMERA_DP * density.density
-                        alpha = if (e <= 0.5f) 1f else 0f
-                    }
-                    .shadow(
-                        elevation = 8.dp,
-                        shape = shape,
-                        ambientColor = AuroraPurple.copy(alpha = 0.5f),
-                        spotColor = AuroraPurple.copy(alpha = 0.5f),
-                    )
-                    .clip(shape)
-                    .background(Color.White.copy(alpha = 0.66f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 2.sp,
-                    color = GuideInk.copy(alpha = 0.45f),
-                )
-            }
-
-            // 背面：实拍，-180° → -360°，落定正好回正
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .graphicsLayer {
-                        rotationY = -180f * (1f + e)
-                        transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        cameraDistance = MATERIAL_CARD_CAMERA_DP * density.density
-                        alpha = if (e > 0.5f) 1f else 0f
-                    }
-                    .shadow(
-                        elevation = if (isSelected) 18.dp else 8.dp,
-                        shape = shape,
-                        ambientColor = AuroraPurple.copy(alpha = 0.5f),
-                        spotColor = AuroraPurple.copy(alpha = 0.5f),
-                    )
-                    .then(if (isSelected) Modifier.border(2.dp, iosBlue(), shape) else Modifier)
-                    .clip(shape)
-                    .background(Color.White.copy(alpha = if (isSelected) 0.96f else 0.62f))
-                    .padding(5.dp),
-            ) {
-                Image(
-                    painter = painterResource(materialPreviewRes(level)),
-                    contentDescription = null,
-                    contentScale = ContentScale.FillWidth,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(faceShape),
-                )
-            }
+            Image(
+                painter = painterResource(materialPreviewRes(level)),
+                contentDescription = null,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         Row(

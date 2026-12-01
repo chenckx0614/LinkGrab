@@ -29,9 +29,11 @@ data class UpdateLogItem(val version: String, val date: String, val changes: Lis
  * 一天里发好几个包时日志列表不再被版本号刷屏。
  */
 private val rawRecentLogs = listOf(
-    UpdateLogItem("3.4.31", "2026-12-01", listOf(
+    UpdateLogItem("3.4.32", "2026-12-01", listOf(
         "选材质那页改成四张图摆开，各自标着名字",
-        "进这一页也换成翻面了，四张图依次翻过来",
+        "这四张图从左边依次翻正",
+        "深色模式默认换成浅色",
+        "跟随系统和深色还在设置里，随时能换",
     )),
     UpdateLogItem("3.4.29", "2026-12-01", listOf(
         "引导页最后一页可以直接选界面材质",
