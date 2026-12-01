@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -180,7 +181,7 @@ private const val FLIP_DIP_RATIO = 0.25f
 private const val FLIP2_BACKDROP_BLUR_DP = 7f
 
 /** 材质页四张卡依次翻入的总时长（毫秒）。 */
-private const val MATERIAL_ENTER_MILLIS = 1200
+private const val MATERIAL_ENTER_MILLIS = 1400
 
 /** 单张材质卡的翻入时长（占 [MATERIAL_ENTER_MILLIS] 的比例）。 */
 private const val MATERIAL_CARD_SPAN = 0.42f
@@ -188,8 +189,14 @@ private const val MATERIAL_CARD_SPAN = 0.42f
 /** 相邻两张材质卡的错峰。 */
 private const val MATERIAL_CARD_STAGGER = 0.10f
 
-/** 第一张材质卡的起始延迟：整页翻面还在铺开时它就已经开始转正了。 */
+/** 第一张材质卡的起始延迟：整页翻面还在铺开时它就已经开始翻了。 */
 private const val MATERIAL_CARD_DELAY = 0.18f
+
+/** 材质卡宽高比（原图 1080×200），两面共用，翻到 90° 交接时才严丝合缝。 */
+private const val MATERIAL_CARD_ASPECT = 5.4f
+
+/** 材质卡的透视相机距离（dp）：太小会甩出画面，太大就退化成平面缩放。 */
+private const val MATERIAL_CARD_CAMERA_DP = 110f
 
 /** 内容淡入在形变 40% 处结束。 */
 private const val CONTENT_FADE_END = 0.4f
@@ -1171,10 +1178,13 @@ private fun MaterialPage(
 }
 
 /**
- * 一张材质实拍 + 底下的小字名字。
+ * 一张材质卡 + 底下的小字名字。
  *
- * 翻入 = 绕 Y 轴从 -88° 转正（转到位前几乎看不到，所以透明度跟着进度走不会突现），
- * 同时从 0.96 放大一点点。选中后描一圈蓝边、名字变蓝并补一个对勾。
+ * 翻面走的是和页面转场同一套语言：正面是一张写着名字的白卡，绕 Y 轴 0° → -180° 转走，
+ * 90° 处换手，背面（实拍）从 -180° 接着转到 -360°（= 回正）。所以读起来是
+ * 「卡片翻个身、露出这一档的样子」，而不是缩成一条再淡进来。
+ *
+ * 两面必须分开画：Compose 没有背面剔除，单层转过 90° 后内容会镜像。
  */
 @Composable
 private fun MaterialCard(
@@ -1188,47 +1198,80 @@ private fun MaterialCard(
     val isSelected = level == selected
     val density = LocalDensity.current
     val shape = RoundedCornerShape(16.dp)
+    val faceShape = RoundedCornerShape(12.dp)
+    val e = FastOutSlowInEasing.transform(enter)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                val e = FastOutSlowInEasing.transform(enter)
-                rotationY = -88f * (1f - e)
-                transformOrigin = TransformOrigin(0.5f, 0.5f)
-                // 卡片不宽，相机拉远一点：转过 88° 时两边不会甩出画外
-                cameraDistance = 90f * density.density
-                translationY = (1f - e) * 14f
-                val s = 0.96f + 0.04f * e
-                scaleX = s
-                scaleY = s
-                alpha = e
-            }
-            .clickable(enabled = enabled) { onSelect(level) },
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .shadow(
-                    elevation = if (isSelected) 18.dp else 8.dp,
-                    shape = shape,
-                    ambientColor = AuroraPurple.copy(alpha = 0.5f),
-                    spotColor = AuroraPurple.copy(alpha = 0.5f),
-                )
-                .then(if (isSelected) Modifier.border(2.dp, iosBlue(), shape) else Modifier)
-                .clip(shape)
-                .background(Color.White.copy(alpha = if (isSelected) 0.96f else 0.62f))
-                .padding(5.dp),
+                .aspectRatio(MATERIAL_CARD_ASPECT)
+                // 翻到一半时轻轻抬起来一点，落定回到原位：翻牌的手感
+                .graphicsLayer { translationY = -sin(PI.toFloat() * e) * 5f * density.density }
+                .clickable(enabled = enabled) { onSelect(level) },
         ) {
-            Image(
-                painter = painterResource(materialPreviewRes(level)),
-                contentDescription = null,
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp)),
-            )
+            // 正面：写着名字的白卡，0° → -180° 转走
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        rotationY = -180f * e
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        cameraDistance = MATERIAL_CARD_CAMERA_DP * density.density
+                        alpha = if (e <= 0.5f) 1f else 0f
+                    }
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = shape,
+                        ambientColor = AuroraPurple.copy(alpha = 0.5f),
+                        spotColor = AuroraPurple.copy(alpha = 0.5f),
+                    )
+                    .clip(shape)
+                    .background(Color.White.copy(alpha = 0.66f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 2.sp,
+                    color = GuideInk.copy(alpha = 0.45f),
+                )
+            }
+
+            // 背面：实拍，-180° → -360°，落定正好回正
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        rotationY = -180f * (1f + e)
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        cameraDistance = MATERIAL_CARD_CAMERA_DP * density.density
+                        alpha = if (e > 0.5f) 1f else 0f
+                    }
+                    .shadow(
+                        elevation = if (isSelected) 18.dp else 8.dp,
+                        shape = shape,
+                        ambientColor = AuroraPurple.copy(alpha = 0.5f),
+                        spotColor = AuroraPurple.copy(alpha = 0.5f),
+                    )
+                    .then(if (isSelected) Modifier.border(2.dp, iosBlue(), shape) else Modifier)
+                    .clip(shape)
+                    .background(Color.White.copy(alpha = if (isSelected) 0.96f else 0.62f))
+                    .padding(5.dp),
+            ) {
+                Image(
+                    painter = painterResource(materialPreviewRes(level)),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(faceShape),
+                )
+            }
         }
 
         Row(
