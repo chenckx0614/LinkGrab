@@ -29,7 +29,7 @@ data class UpdateLogItem(val version: String, val date: String, val changes: Lis
  * 一天里发好几个包时日志列表不再被版本号刷屏。
  */
 private val rawRecentLogs = listOf(
-    UpdateLogItem("3.4.26", "2026-12-01", listOf(
+    UpdateLogItem("3.4.27", "2026-12-01", listOf(
         "液态玻璃底栏改短，两侧留出空隙",
         "选中项从实色块换成玻璃压深一档",
         "按住底栏拖动时，选中的图标会放大",

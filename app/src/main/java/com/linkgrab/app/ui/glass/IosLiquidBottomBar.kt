@@ -36,7 +36,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -79,20 +78,20 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /**
  * 悬浮胶囊底栏（类 iOS 那一版的外观），目前只给液态档用。
  *
  * 照课程表液态档的观感：图标全程不变色，选中感只来自那块玻璃滑块。
- * 1. **可见层**：一整条玻璃胶囊 + 图标文字，被滑块压住的那一项按距离淡出；
- * 2. **玻璃滑块**：跟着选中项走的玻璃块，按压缩小放大一点点；
- * 3. **复写层**：只画「当前选中那一项」，平移跟滑块同一条动画值 —— 图标就像装在玻璃里。
+ * 自下而上三层：**整条玻璃** → **滑块玻璃** → **全部页签**。
  *
- * 课程表那套「录制副本 + 滑块采样玻璃」本地跑不通：玻璃 shader 会改写采样结果的 alpha，
- * 滑块永远是半透明，把下面可见层那份图标透出来，和折射偏移过的那份错开成重影。
- * 改成「可见层淡出 + 复写层画选中项」后没有这个问题，观感上查不出区别。
+ * 图标全部画在两层玻璃之上、位置固定不动：滑块只是一块玻璃从图标底下滑过去，
+ * 谁被它盖住谁就在按压时放大。所以图标永远只有一份，既不会重影，也不会在
+ * 滑块飞向另一格的过程中"半路换个图标"。
+ *
+ * 课程表那套「录制副本 + 滑块采样玻璃」本地跑不通：玻璃 shader 会改写采样结果的
+ * alpha，滑块永远是半透明，把下面可见层那份图标透出来，和折射偏移过的那份错开成重影。
  *
  * 材质全部走 [softGlass]，四档材质只由档位决定，这里不再出现任何玻璃参数。
  *
@@ -101,23 +100,8 @@ import kotlin.math.sign
  * - 按住拖动 → 1:1 跟手，面板视差偏移
  * - 松手 → 吸附最近标签并提交选中（立即回调，不等 snapshotFlow 下一拍）
  */
-/** 图标随按压放大的比例来源；只有滑块里那一份会跟着放大。 */
-internal val LocalIosBottomTabScale = staticCompositionLocalOf { { 1f } }
-
-/** 当前选中的页签下标（-1 = 不隐藏任何项）。 */
-internal val LocalIosBottomTabIndex = staticCompositionLocalOf { -1 }
-
-/** true = 这一份只画选中的那一项（滑块里用，其余占位但不可见）。 */
-internal val LocalIosBottomTabSelectedOnly = staticCompositionLocalOf { false }
-
-/**
- * 可见层里某一项的透明度（按「滑块离它多近」淡出）。
- *
- * 滑块里那份图标和可见层那份位置不同，两份一起画会重影；可见层把滑块压住的那一项
- * 淡掉，图标就只剩滑块里的那一份。用渐变而不是直接藏，是为了拖动途中滑块经过中间
- * 项时图标不是硬闪一下。
- */
-internal val LocalIosBottomTabFade = staticCompositionLocalOf<(Int) -> Float> { { 1f } }
+/** 图标随按压放大的比例来源：参数是页签下标，只有被滑块盖住的那一项会放大。 */
+internal val LocalIosBottomTabScale = staticCompositionLocalOf<(Int) -> Float> { { 1f } }
 
 /** 底部导航 tab：纯视觉；手势由 [IosLiquidBottomTabs] 统一层处理。 */
 @Composable
@@ -129,11 +113,6 @@ fun RowScope.IosLiquidBottomTab(
 ) {
     val isLightTheme = !isInDarkTheme()
     val scale = LocalIosBottomTabScale.current
-    val selected = LocalIosBottomTabIndex.current == index
-    // 滑块里那一份只画选中项，其余留空占位（列宽要和可见层一致，不能改成单列）
-    val dimmed = LocalIosBottomTabSelectedOnly.current && !selected
-    // 可见层里被滑块盖住的那一项淡出，避免和滑块里那份叠成重影
-    val fade = LocalIosBottomTabFade.current
     // 所有页签一个颜色，选中与否不靠变色区分（课程表也是这么做的）
     val contentColor =
         if (isLightTheme) Color(0xFF1A1A1A).copy(alpha = 0.8f)
@@ -141,15 +120,14 @@ fun RowScope.IosLiquidBottomTab(
     // 排版：图标走固定 24dp 方盒居中，文字固定行高并去掉字体自带的上下留白，
     // 两者再整体垂直居中 —— 之前直接 Icon+Text 叠放时，字体的 ascent/descent
     // 留白会把文字往下顶，图标相对文字看起来就不在一条中轴上（"有点斜"）。
+    // 不加 clip：按压缩放会让图标文字超出本格，裁剪会把放大后的边缘啃掉一块
     Column(
         modifier
-            .clip(ContinuousCapsule)
             .semantics { role = Role.Tab }
             .fillMaxHeight()
             .weight(1f)
             .graphicsLayer {
-                alpha = if (dimmed) 0f else fade(index).fastCoerceIn(0f, 1f)
-                val s = scale()
+                val s = scale(index)
                 scaleX = s
                 scaleY = s
             },
@@ -297,12 +275,6 @@ fun IosLiquidBottomTabs(
         // 不再依赖 DampedDragAnimation 的 pressProgress（那套在这条链路上没驱动起来）
         val pressAnim = remember { Animatable(0f) }
         // 滑块所在下标：只在跨过半格时变一次，避免拖动时每帧重组内容
-        val sliderIndex by remember(tabsCount) {
-            derivedStateOf {
-                dampedDragAnimation.value.roundToInt().fastCoerceIn(0, tabsCount - 1)
-            }
-        }
-
         val interactiveHighlight = remember(animationScope) {
             InteractiveHighlight(
                 animationScope = animationScope,
@@ -316,42 +288,30 @@ fun IosLiquidBottomTabs(
             )
         }
 
-        // ---- ① 可见层：一整条玻璃胶囊 + 全部页签 ----
+        // ---- ① 整条玻璃：只有玻璃，页签在最上面画（见 ③）----
         // 整条胶囊不跟着放大：底栏只比胶囊宽一点点，放大后边缘会被自己的
         // 绘制边界啃掉一块，左边露出一道暗角。按压反馈交给滑块自己撑开就够了。
-        CompositionLocalProvider(
-            LocalIosBottomTabScale provides { 1f },
-            // 滑块压住的那一项淡出：图标只留滑块里那一份，不会和底下那份错开成重影
-            LocalIosBottomTabFade provides { i ->
-                val distance = abs(dampedDragAnimation.value - i).fastCoerceIn(0f, 1f)
-                1f - distance
-            },
-        ) {
-            Row(
-                Modifier
-                    .graphicsLayer { translationX = panelOffset }
-                    .softGlass(
-                        backdrop = backdrop,
-                        shape = { ContinuousCapsule },
-                        style = containerStyle,
-                        fallback = containerColor,
-                        blur = blurPx,
-                    )
-                    .then(interactiveHighlight.modifier)
-                    .height(containerHeight)
-                    .fillMaxWidth()
-                    .padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                content = content,
-            )
-        }
+        Box(
+            Modifier
+                .graphicsLayer { translationX = panelOffset }
+                .softGlass(
+                    backdrop = backdrop,
+                    shape = { ContinuousCapsule },
+                    style = containerStyle,
+                    fallback = containerColor,
+                    blur = blurPx,
+                )
+                .then(interactiveHighlight.modifier)
+                .height(containerHeight)
+                .fillMaxWidth(),
+        )
 
-        // ---- ② 玻璃滑块：一块被压深一档的玻璃，内容由 ③ 画在上面 ----
+        // ---- ② 玻璃滑块：压在整条玻璃之上、页签之下 ----
         // 缩放与底色必须放在同一个 graphicsLayer：scale 交给 softGlass 的 layerBlock 时，
         // 只有玻璃被缩放、底色不缩，会裂成两块。
         // 按压缩放 1.14：课程表是 1.39，但它那块是采样出来的玻璃，鼓出胶囊也还是玻璃；
         // 我们是叠在胶囊上的第二块玻璃，1.39 会从两端甩出一块灰片。1.14 刚好顶到圆角，
-        // 放大感交给里面那份图标（1.28）。
+        // 放大感交给图标（1.28）。
         val applySliderScale: GraphicsLayerScope.() -> Unit = remember {
             {
                 val press = 1f + 0.14f * pressAnim.value
@@ -399,23 +359,18 @@ fun IosLiquidBottomTabs(
                 .fillMaxWidth(1f / tabsCount),
         )
 
-        // ---- ③ 选中项：压在滑块之上，位移跟滑块用同一个动画值 ----
-        // 滑块自己是不透明的，下面那份图标被它盖住；这里只画当前选中那一项，
-        // 平移跟滑块完全同步，所以看起来就是「图标装在玻璃里一起走」。
+        // ---- ③ 全部页签：位置固定，压在两层玻璃之上 ----
+        // 图标不进滑块：滑块只是从图标底下滑过去，谁被它盖住谁就在按压时放大。
+        // 这样图标永远只有一份（不会重影），换页途中也不会半路换成另一个图标。
         CompositionLocalProvider(
-            LocalIosBottomTabIndex provides sliderIndex,
-            LocalIosBottomTabSelectedOnly provides true,
-            LocalIosBottomTabFade provides { 1f },
-            LocalIosBottomTabScale provides { lerp(1f, 1.28f, pressAnim.value) },
+            LocalIosBottomTabScale provides { i ->
+                val distance = abs(dampedDragAnimation.value - i).fastCoerceIn(0f, 2f)
+                lerp(1f, 1.28f, pressAnim.value * (1f - distance * 1.6f).fastCoerceIn(0f, 1f))
+            },
         ) {
             Row(
                 Modifier
-                    .graphicsLayer {
-                        // 只有「当前显示的这项」需要落到滑块里，其余列不该被推走：
-                        // 平移量 = (滑块位置 - 这项自己的位置) = (value - index) * 列宽
-                        translationX =
-                            (dampedDragAnimation.value - sliderIndex) * tabWidth + panelOffset
-                    }
+                    .graphicsLayer { translationX = panelOffset }
                     .height(containerHeight)
                     .fillMaxWidth()
                     .padding(4.dp),
