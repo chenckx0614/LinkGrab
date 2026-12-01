@@ -51,7 +51,7 @@ fun DonateScreen(onBack: () -> Unit) {
 
             item {
                 // 正方形卡片：赞赏码完整展示（图自带白底与标题）
-                IOS26Panel(Modifier.fillMaxWidth()) {
+                IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                     Image(
                         painter = painterResource(R.drawable.donate_qrcode),
                         contentDescription = "赞赏码",
@@ -78,7 +78,7 @@ fun DonateScreen(onBack: () -> Unit) {
                     IOS26SectionHeader("赞赏名单", "谢谢每一位支持过 LinkGrab 的人")
                 }
                 item {
-                    IOS26Panel(Modifier.fillMaxWidth()) {
+                    IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                         supporters.forEachIndexed { index, supporter ->
                             if (index > 0) IOS26Divider()
                             SupporterRow(supporter)

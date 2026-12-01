@@ -117,7 +117,7 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
 
             // ---- 队列设置 ----
             item {
-                IOS26Panel(Modifier.fillMaxWidth()) {
+                IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -205,7 +205,7 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             // ---- 任务列表 ----
             if (tasks.isEmpty()) {
                 item {
-                    IOS26Panel(Modifier.fillMaxWidth()) {
+                    IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                         Text(
                             "还没有下载任务\n在首页解析后即可下载",
                             fontSize = 15.sp,

@@ -79,7 +79,7 @@ fun FileTransferScreen(
                 )
             }
             item {
-                IOS26Panel(Modifier.fillMaxWidth()) {
+                IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                     FileTransferServices.forEachIndexed { index, service ->
                         ToolRow(
                             title = service.name,

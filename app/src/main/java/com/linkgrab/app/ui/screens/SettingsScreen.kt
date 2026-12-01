@@ -7,6 +7,19 @@ import com.haooz.softglass.GlassMaterialLevel
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.ArrowUpDown
+import com.haooz.nexioui.icon.extended.Alarm
+import com.haooz.nexioui.icon.extended.Background
+import com.haooz.nexioui.icon.extended.Download
+import com.haooz.nexioui.icon.extended.HorizontalSplit
+import com.haooz.nexioui.icon.extended.Info
+import com.haooz.nexioui.icon.extended.Layers
+import com.haooz.nexioui.icon.extended.Link
+import com.haooz.nexioui.icon.extended.Paste
+import com.haooz.nexioui.icon.extended.Theme
+import com.haooz.nexioui.icon.extended.Update
+import com.linkgrab.app.ui.designsystem.SettingsAccent
+import com.linkgrab.app.ui.designsystem.SettingsEntryIcon
+import com.linkgrab.app.ui.theme.LocalCourseTableStyle
 import com.linkgrab.app.ui.glass.MaterialMenu
 import com.linkgrab.app.ui.glass.NexioMenu
 import com.linkgrab.app.ui.glass.materialEntries
@@ -118,6 +131,7 @@ fun SettingsScreen(
                     IOS26ListRow(
                         "实时状态通知",
                         "下载和解析时显示进度",
+                        leading = { SettingsEntryIcon(SettingsAccent.Red, NexioIcons.Alarm) },
                     ) {
                         IOS26Switch(
                             checked = liveUpdates,
@@ -131,7 +145,18 @@ fun SettingsScreen(
                     }
                     if (liveUpdates) {
                         Spacer(Modifier.padding(top = 8.dp))
-                        IOS26Button("发送测试通知", { viewModel.testLiveUpdates() }, Modifier.fillMaxWidth())
+                        IOS26Button(
+                            "发送测试通知",
+                            { viewModel.testLiveUpdates() },
+                            // 柔光档卡片没有统一内缩，按钮自己补上左右留白
+                            Modifier
+                                .then(
+                                    if (LocalCourseTableStyle.current) Modifier.padding(horizontal = 16.dp)
+                                    else Modifier,
+                                )
+                                .fillMaxWidth()
+                                .padding(bottom = if (LocalCourseTableStyle.current) 14.dp else 0.dp),
+                        )
                     }
                 }
             }
@@ -155,6 +180,7 @@ fun SettingsScreen(
                                 materialHaptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                 materialExpanded = !materialExpanded
                             },
+                            leading = { SettingsEntryIcon(SettingsAccent.Purple, NexioIcons.Layers) },
                         ) {
                             Text(
                                 materialLabel(material),
@@ -194,6 +220,7 @@ fun SettingsScreen(
                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
                                     modeExpanded = !modeExpanded
                                 },
+                                leading = { SettingsEntryIcon(SettingsAccent.Indigo, NexioIcons.Theme) },
                             ) {
                                 Text(
                                     modeName,
@@ -214,6 +241,7 @@ fun SettingsScreen(
                     IOS26ListRow(
                         "莫奈取色",
                         "按钮和开关取系统壁纸的颜色",
+                        leading = { SettingsEntryIcon(SettingsAccent.Cyan, NexioIcons.Background) },
                     ) {
                         IOS26Switch(checked = monetColor, onCheckedChange = { viewModel.setMonetColor(it) })
                     }
@@ -229,6 +257,7 @@ fun SettingsScreen(
                     IOS26ListRow(
                         "工具用浏览器打开",
                         if (toolboxBrowser) "工具箱网页（含消消乐）用系统浏览器打开" else "工具箱网页在应用内打开",
+                        leading = { SettingsEntryIcon(SettingsAccent.Blue, NexioIcons.Link) },
                     ) {
                         IOS26Switch(
                             checked = toolboxBrowser,
@@ -244,6 +273,7 @@ fun SettingsScreen(
                     IOS26ListRow(
                         "剪贴板自动识别",
                         if (clipboardDetect) "回到应用时自动识别复制的分享链接" else "只在你点「从剪贴板粘贴」时读取",
+                        leading = { SettingsEntryIcon(SettingsAccent.Orange, NexioIcons.Paste) },
                     ) {
                         IOS26Switch(
                             checked = clipboardDetect,
@@ -259,6 +289,7 @@ fun SettingsScreen(
                     IOS26ListRow(
                         "左右滑动切换页面",
                         if (swipeSwitchPages) "在主界面左右滑动即可切换页面" else "只能通过点底栏切换页面",
+                        leading = { SettingsEntryIcon(SettingsAccent.Green, NexioIcons.HorizontalSplit) },
                     ) {
                         IOS26Switch(
                             checked = swipeSwitchPages,
@@ -274,6 +305,7 @@ fun SettingsScreen(
                         "更新设置",
                         "当前版本 v${BuildConfig.VERSION_NAME}",
                         onClick = onNavigateToUpdateSettings,
+                        leading = { SettingsEntryIcon(SettingsAccent.Green, NexioIcons.Update) },
                     ) {
                         Icon(
                             Icons.Default.ChevronRight,
@@ -293,6 +325,7 @@ fun SettingsScreen(
                         "下载管理",
                         if (activeCount > 0) "$activeCount 个任务进行中" else "暂停、恢复与管理下载任务",
                         onClick = onNavigateToDownloads,
+                        leading = { SettingsEntryIcon(SettingsAccent.Blue, NexioIcons.Download) },
                     ) {
                         Icon(
                             Icons.Default.ChevronRight,
@@ -307,6 +340,7 @@ fun SettingsScreen(
                         "关于应用",
                         "版本信息、更新日志与捐赠支持",
                         onClick = onNavigateToAbout,
+                        leading = { SettingsEntryIcon(SettingsAccent.Gray, NexioIcons.Info) },
                     ) {
                         Icon(
                             Icons.Default.ChevronRight,
@@ -328,8 +362,9 @@ private fun SectionLabel(text: String) {
         text,
         fontSize = 14.sp,
         fontWeight = FontWeight.Medium,
-        color = iosSecondaryLabel(),
-        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+        // 柔光档用课程表的小标题色，跟着卡片一起左移 16dp
+        color = if (LocalCourseTableStyle.current) Color(0xFF8F9CAE) else iosSecondaryLabel(),
+        modifier = Modifier.padding(start = if (LocalCourseTableStyle.current) 12.dp else 4.dp, top = 4.dp),
     )
 }
 

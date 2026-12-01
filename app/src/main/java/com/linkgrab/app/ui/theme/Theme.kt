@@ -22,6 +22,15 @@ import androidx.core.view.WindowCompat
 val LocalColorMode = compositionLocalOf { 0 }
 
 /**
+ * 课程表式排版是否生效 —— **只有柔光玻璃档为 true**。
+ *
+ * 柔光档复刻课程表（Nexio 课程表）的设置页语言：左对齐大标题、卡片内 0 内边距、
+ * 每行 16/13/14/14 自缩进 + 28dp 彩色图标、行间无分隔线、小标题 #8F9CAE。
+ * 其余三档保持 LinkGrab 原来的 iOS 分组列表，不受影响。
+ */
+val LocalCourseTableStyle = compositionLocalOf { true }
+
+/**
  * 应用主题。
  *
  * 界面只有一套（柔光玻璃那套布局与配色），[material] 只决定悬浮层用什么材质：
@@ -67,6 +76,7 @@ fun LinkGrabTheme(
 
     CompositionLocalProvider(
         LocalColorMode provides colorMode,
+        LocalCourseTableStyle provides (resolvedLevel == GlassMaterialLevel.SOFT),
         LocalContentColor provides colorScheme.onBackground,
     ) {
         MaterialTheme(

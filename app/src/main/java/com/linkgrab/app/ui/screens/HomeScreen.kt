@@ -118,7 +118,7 @@ fun HomeScreen(
             }
             clipboardLink?.let { link ->
                 item {
-                    IOS26Panel(Modifier.fillMaxWidth()) {
+                    IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                         Text(
                             "检测到${viewModel.platformLabelOf(link)}链接",
                             fontSize = 17.sp,
@@ -156,7 +156,7 @@ fun HomeScreen(
                 }
             }
             item {
-                IOS26Panel(Modifier.fillMaxWidth()) {
+                IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                     Text(
                         "粘贴一个分享链接",
                         fontSize = iosCardTitleSize(),
@@ -247,7 +247,7 @@ fun HomeScreen(
                 }
             }
             item {
-                IOS26Panel(Modifier.fillMaxWidth()) {
+                IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                     Text(
                         "最近解析",
                         fontSize = iosCardTitleSize(),

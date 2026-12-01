@@ -256,9 +256,10 @@ fun IOS26Canvas(content: @Composable () -> Unit) {
 @Composable
 fun IOS26Panel(
     modifier: Modifier = Modifier,
+    contentPadding: androidx.compose.ui.unit.Dp? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    SettingsCard(modifier, content)
+    SettingsCard(modifier, contentPadding, content)
 }
 
 // MARK: - List Row
@@ -269,9 +270,10 @@ fun IOS26ListRow(
     subtitle: String? = null,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
-    PreferenceRow(title, subtitle, modifier, onClick, trailing)
+    PreferenceRow(title, subtitle, modifier, onClick, leading, trailing)
 }
 
 // MARK: - Buttons
@@ -671,8 +673,16 @@ fun IOS26LargeTitle(title: String, subtitle: String? = null) {
 
 @Composable
 fun IOS26PageHeader(title: String, subtitle: String? = null, topPadding: androidx.compose.ui.unit.Dp = 16.dp) {
-    Column(Modifier.padding(start = 12.dp, top = topPadding, bottom = 8.dp)) {
-        IOS26LargeTitle(title, subtitle)
+    // 柔光档照课程表：只有一行大标题、与卡片左边线对齐，标题下不带描述句
+    val courseTable = LocalCourseTableStyle.current
+    Column(
+        Modifier.padding(
+            start = if (courseTable) 16.dp else 12.dp,
+            top = topPadding,
+            bottom = if (courseTable) 4.dp else 8.dp,
+        ),
+    ) {
+        IOS26LargeTitle(title, if (courseTable) null else subtitle)
     }
 }
 

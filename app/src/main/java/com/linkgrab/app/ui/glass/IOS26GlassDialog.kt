@@ -53,6 +53,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.MaterialTheme
+import com.linkgrab.app.ui.theme.LocalCourseTableStyle
 import com.linkgrab.app.ui.theme.IOSCornerSmall
 import com.linkgrab.app.ui.theme.IOSGreen
 import com.linkgrab.app.ui.theme.iosBlue
@@ -63,6 +64,7 @@ import com.linkgrab.app.ui.theme.iosSecondaryLabel
 import com.linkgrab.app.ui.theme.isInDarkTheme
 import com.haooz.softglass.GlassMaterialLevel
 import com.haooz.softglass.LocalGlassMaterialLevel
+import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
@@ -115,7 +117,9 @@ fun IOS26GlassDialog(
         }
 
         val glassBase = iosGlass()
-        val glassColor = glassBase.copy(alpha = when {
+        // 柔光档照课程表的弹窗：实色面板、42dp 大圆角，不再走半透明玻璃 + 系统模糊
+        val courseTable = LocalCourseTableStyle.current
+        val glassColor = if (courseTable) MaterialTheme.colorScheme.surface else glassBase.copy(alpha = when {
             solid || !blurEnabled -> 1f
             dark -> 0.87f
             else -> 0.78f
@@ -125,7 +129,7 @@ fun IOS26GlassDialog(
             0f to Color.White.copy(alpha = if (dark) 0.08f else 0.16f),
             1f to Color.Transparent,
         )
-        val shape = ContinuousRoundedRectangle(32.dp)
+        val shape = ContinuousRoundedRectangle(if (courseTable) 42.dp else 32.dp)
         val panel: @Composable () -> Unit = {
         Column(
             modifier = modifier
@@ -170,6 +174,33 @@ fun GlassDialogButton(
     primary: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
+
+    // 柔光档照课程表的弹窗按钮：无底色的胶囊文字按钮，主操作只用颜色区分
+    if (LocalCourseTableStyle.current) {
+        Box(
+            modifier = modifier
+                .heightIn(min = 46.dp)
+                .clip(ContinuousCapsule)
+                .clickable(enabled = enabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onClick()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text,
+                color = when {
+                    !enabled -> iosLabel().copy(alpha = 0.4f)
+                    primary -> iosBlue()
+                    else -> iosLabel()
+                },
+                fontWeight = FontWeight.Medium,
+                fontSize = 17.sp,
+            )
+        }
+        return
+    }
+
     Box(
         modifier = modifier
             .heightIn(min = 46.dp)

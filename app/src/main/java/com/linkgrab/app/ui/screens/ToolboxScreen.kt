@@ -53,7 +53,7 @@ fun ToolboxScreen(
                 IOS26PageHeader("工具", "为已经保存的内容，准备下一步。", topPadding = 0.dp)
             }
             item {
-                IOS26Panel(Modifier.fillMaxWidth()) {
+                IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                     ToolRow("音乐解析下载", "从酷我分享链接提取歌曲与歌词", onNavigateToMusic)
                     IOS26Divider(Modifier.padding(vertical = 4.dp))
                     ToolRow("视频转音频", "提取音频并保存到音乐资料库", onNavigateToVideoToAudio)

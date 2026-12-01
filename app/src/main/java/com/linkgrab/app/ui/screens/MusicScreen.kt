@@ -147,7 +147,7 @@ fun MusicScreen(onBack: () -> Unit) {
                 Spacer(Modifier.height(28.dp))
 
                 // ---- 输入面板 ----
-                IOS26Panel(Modifier.fillMaxWidth()) {
+                IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                     IOS27TextField(
                         value = input,
                         onValueChange = { input = it },
@@ -175,7 +175,7 @@ fun MusicScreen(onBack: () -> Unit) {
                 // ---- 结果面板 ----
                 result?.let { music ->
                     Spacer(Modifier.height(20.dp))
-                    IOS26Panel(Modifier.fillMaxWidth()) {
+                    IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (music.coverUrl != null) {
                                 AsyncImage(

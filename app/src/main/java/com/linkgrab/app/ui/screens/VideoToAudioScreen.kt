@@ -134,7 +134,7 @@ fun VideoToAudioScreen(onBack: () -> Unit) {
         emoji = "🎵",
         onBack = onBack,
     ) {
-        IOS26Panel(Modifier.fillMaxWidth()) {
+        IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
             Text(
                 text = "输出格式",
                 fontSize = 17.sp,
@@ -169,7 +169,7 @@ fun VideoToAudioScreen(onBack: () -> Unit) {
 
         Spacer(Modifier.height(14.dp))
 
-        IOS26Panel(Modifier.fillMaxWidth()) {
+        IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
             Text(
                 text = "视频",
                 fontSize = 17.sp,
@@ -210,7 +210,7 @@ fun VideoToAudioScreen(onBack: () -> Unit) {
 
         if (running) {
             Spacer(Modifier.height(14.dp))
-            IOS26Panel(Modifier.fillMaxWidth()) {
+            IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                 ConvertProgress(fraction, status)
             }
         }
@@ -257,7 +257,7 @@ fun VideoToAudioScreen(onBack: () -> Unit) {
 
         result?.let { file ->
             Spacer(Modifier.height(20.dp))
-            IOS26Panel(Modifier.fillMaxWidth()) {
+            IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                 Text(
                     text = "已保存",
                     fontSize = 17.sp,

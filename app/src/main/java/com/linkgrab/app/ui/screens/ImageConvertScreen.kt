@@ -137,7 +137,7 @@ fun ImageConvertScreen(onBack: () -> Unit) {
         emoji = "🖼",
         onBack = onBack,
     ) {
-        IOS26Panel(Modifier.fillMaxWidth()) {
+        IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
             Text(
                 text = "目标格式",
                 fontSize = 17.sp,
@@ -170,7 +170,7 @@ fun ImageConvertScreen(onBack: () -> Unit) {
 
         Spacer(Modifier.height(14.dp))
 
-        IOS26Panel(Modifier.fillMaxWidth()) {
+        IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -231,7 +231,7 @@ fun ImageConvertScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(14.dp))
 
         if (running) {
-            IOS26Panel(Modifier.fillMaxWidth()) {
+            IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                 ConvertProgress(fraction, status)
             }
             Spacer(Modifier.height(14.dp))
@@ -274,7 +274,7 @@ fun ImageConvertScreen(onBack: () -> Unit) {
 
         if (results.isNotEmpty()) {
             Spacer(Modifier.height(20.dp))
-            IOS26Panel(Modifier.fillMaxWidth()) {
+            IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                 Text(
                     text = "已保存 ${results.size} 个文件",
                     fontSize = 17.sp,

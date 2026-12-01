@@ -265,7 +265,7 @@ fun PanDirectScreen(
 
                 if (!loggedIn) {
                     item {
-                        IOS26Panel(Modifier.fillMaxWidth()) {
+                        IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                             Text(
                                 "还没登录${config.name}网盘",
                                 fontSize = 17.sp,
@@ -392,7 +392,7 @@ fun PanDirectScreen(
                         .fillMaxWidth()
                         .padding(20.dp),
                 ) {
-                    IOS26Panel(Modifier.fillMaxWidth()) {
+                    IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(

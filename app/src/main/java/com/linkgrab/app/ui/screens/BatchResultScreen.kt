@@ -181,7 +181,7 @@ private fun BatchCard(item: BatchParseItem, selected: Boolean, onToggle: () -> U
             .clip(IOSCornerLarge)
             .border(1.dp, ringColor, IOSCornerLarge)
     ) {
-    IOS26Panel(Modifier.fillMaxWidth().clickable(onClick = onToggle)) {
+    IOS26Panel(Modifier.fillMaxWidth().clickable(onClick = onToggle), contentPadding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // 封面
             val cover = item.result?.coverUrl ?: item.result?.images?.firstOrNull()

@@ -706,7 +706,7 @@ private fun VideoResultBody(
         // 保存清晰度选择（仅抖音这类提供多档画质的来源才展示）
         if (result.videoQualities.size > 1) {
             Spacer(modifier = Modifier.height(16.dp))
-            IOS26Panel(Modifier.fillMaxWidth()) {
+            IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                 Text(
                     "保存清晰度",
                     fontSize = 17.sp,
@@ -984,7 +984,7 @@ private fun PlayerControlButton(
 
 @Composable
 private fun ResultMetaCard(result: MediaResult) {
-    IOS26Panel(Modifier.fillMaxWidth()) {
+    IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IOS26IconCapsule(
                 symbol = when (result.type) {

@@ -16,8 +16,8 @@ android {
         applicationId = "com.linkgrab.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 426
-        versionName = "3.4.33"
+        versionCode = 427
+        versionName = "3.4.34"
     }
 
     // 永久签名：密钥在 app/linkgrab-sign.jks（已 gitignore），密码在 local.properties
@@ -128,6 +128,9 @@ dependencies {
     // JoeanAmier/XHS-Downloader 用 curl_cffi 的 impersonate="chrome*" 绕过，
     // Android 上的等价方案就是 Cronet。
     implementation("org.chromium.net:cronet-embedded:500.0.1")
+
+    // nexioui 的日期区间/日历控件用 kotlinx-datetime（课程表那套也用）
+    implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.6.2")
 
     // Navigation
     implementation(libs.androidx.navigation.compose)

@@ -151,7 +151,7 @@ fun AboutScreen(
 
             // ===== 卡片1：反馈与建议（GitHub Issues，仿 Nexio 课程表 CommunicationScreen）/ 捐赠支持 =====
             item {
-                IOS26Panel(Modifier.fillMaxWidth()) {
+                IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                     // 仿 hyper_schedule「前往GitHub反馈」ArrowPreference：
                     // 标题 + 小字说明 + 右箭头，点击直达 GitHub Issues。
                     val uriHandler = LocalUriHandler.current
@@ -226,7 +226,7 @@ fun AboutScreen(
             // ===== 上次崩溃（仅在有记录时出现） =====
             crashLog?.let { log ->
                 item {
-                    IOS26Panel(Modifier.fillMaxWidth()) {
+                    IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -266,7 +266,7 @@ fun AboutScreen(
             // ===== 卡片2：更新日志入口 + 内嵌最近 3 条（第一条默认展开） =====
             item {
                 val recent = recentLogs.take(3)
-                IOS26Panel(Modifier.fillMaxWidth()) {
+                IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                     Row(
                         Modifier
                             .fillMaxWidth()
