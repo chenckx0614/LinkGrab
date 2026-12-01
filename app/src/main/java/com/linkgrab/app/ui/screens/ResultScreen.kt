@@ -151,6 +151,11 @@ import com.linkgrab.app.ui.glass.IosChevronLeft
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.iconbutton.IconButton
 import com.linkgrab.app.ui.theme.IOS26BlurHeader
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.Info
+import com.haooz.nexioui.icon.extended.Photos
+import com.haooz.nexioui.icon.extended.Play
+import com.linkgrab.app.ui.theme.LocalTopBarMaterialAlpha
 import com.linkgrab.app.ui.theme.IOS26Button
 import com.linkgrab.app.ui.theme.pageHeaderHeight
 import com.linkgrab.app.ui.theme.pageHeaderScrollThresholdPx
@@ -391,6 +396,11 @@ fun ResultScreen(
                 }
             }
 
+            val headerMaterialAlpha by animateFloatAsState(
+                targetValue = if (headerScrolled) 1f else 0f,
+                animationSpec = tween(com.linkgrab.app.ui.designsystem.LinkGrabUi.MaterialDuration),
+                label = "resultHeaderAlpha",
+            )
             IOS26BlurHeader(
                 title = when {
                     result == null -> "解析结果"
@@ -405,7 +415,9 @@ fun ResultScreen(
                     else { player?.pause(); onBack() }
                 },
             )
-            // 右上角菜单：与历史记录同一个控件（玻璃面板从按钮位置长出来）
+            // 右上角菜单：与历史记录同一个控件（玻璃面板从按钮位置长出来）。
+            // 它不在 IOS26BlurHeader 里，得自己把材质可见度推下去，否则页面没滚动时
+            // 这颗圆钮会一直顶着玻璃底。
             if (result?.type == MediaType.IMAGE && result.images.size > 1) {
                 // 吸顶栏右侧：栏高 52dp、按钮 42dp → 顶边内缩 5dp；右缘与栏内边距 20dp 对齐
                 Box(
@@ -464,6 +476,7 @@ fun ResultScreen(
                                 contentDescription = "更多",
                                 onClick = { showMenu = true },
                                 backdrop = headerBackdrop,
+                                containerAlpha = headerMaterialAlpha,
                             )
                         },
                     )
@@ -987,10 +1000,10 @@ private fun ResultMetaCard(result: MediaResult) {
     IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IOS26IconCapsule(
-                symbol = when (result.type) {
-                    MediaType.IMAGE -> "◈"
-                    MediaType.VIDEO -> "▶"
-                    MediaType.UNKNOWN -> "?"
+                icon = when (result.type) {
+                    MediaType.IMAGE -> NexioIcons.Photos
+                    MediaType.VIDEO -> NexioIcons.Play
+                    MediaType.UNKNOWN -> NexioIcons.Info
                 },
                 tint = iosBlue(),
                 size = 56.dp,

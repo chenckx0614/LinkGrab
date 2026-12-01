@@ -38,7 +38,10 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.graphicsLayer
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.linkgrab.app.ui.theme.LocalCourseTableStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -46,6 +49,7 @@ import com.linkgrab.app.ui.motion.morphClip
 import com.linkgrab.app.ui.motion.rememberMorphTransition
 import com.linkgrab.app.ui.motion.rememberScreenCornerRadiiPx
 import com.linkgrab.app.data.model.MediaResult
+import com.linkgrab.app.ui.theme.LocalTopBarMaterialAlpha
 import com.linkgrab.app.ui.theme.IOS26Button
 import com.linkgrab.app.ui.theme.IOS26OutlinedButton
 import com.linkgrab.app.ui.theme.iosBackground
@@ -254,6 +258,7 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                                 if (!searchMode) searchQuery = ""
                             },
                             backdrop = backdrop,
+                            containerAlpha = LocalTopBarMaterialAlpha.current,
                             modifier = Modifier.padding(end = 12.dp),
                         )
                         NexioMenu(
@@ -320,6 +325,7 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                                     contentDescription = "更多",
                                     onClick = { showMenu = true },
                                     backdrop = backdrop,
+                                    containerAlpha = LocalTopBarMaterialAlpha.current,
                                 )
                             },
                         )
@@ -493,13 +499,27 @@ private fun HistoryCard(
 ) {
     // 选中态的颜色过渡 + 勾选弹跳：硬切会很"廉价"，这里统一走 160ms / 欠阻尼 spring
     val highlight = selectionMode && selected
+    // 柔光档跟设置页同一套卡片语言：白实面、20dp 连续圆角、不描边。
+    val courseTable = LocalCourseTableStyle.current
+    val cardShape: androidx.compose.ui.graphics.Shape =
+        if (courseTable) ContinuousRoundedRectangle(20.dp) else IOSCornerMedium
+    val coverShape: androidx.compose.ui.graphics.Shape =
+        if (courseTable) ContinuousRoundedRectangle(8.dp) else IOSCornerSmall
     val cardBg by androidx.compose.animation.animateColorAsState(
-        targetValue = if (highlight) iosBlue().copy(alpha = 0.10f) else iosGlass(),
+        targetValue = when {
+            highlight -> iosBlue().copy(alpha = 0.10f)
+            courseTable -> MaterialTheme.colorScheme.surface
+            else -> iosGlass()
+        },
         animationSpec = tween(160),
         label = "historyCardBg",
     )
     val cardBorder by androidx.compose.animation.animateColorAsState(
-        targetValue = if (highlight) iosBlue().copy(alpha = 0.6f) else iosGlassStroke(),
+        targetValue = when {
+            highlight -> iosBlue().copy(alpha = 0.6f)
+            courseTable -> Color.Transparent
+            else -> iosGlassStroke()
+        },
         animationSpec = tween(160),
         label = "historyCardBorder",
     )
@@ -513,9 +533,9 @@ private fun HistoryCard(
         Modifier
             .fillMaxWidth()
             .onGloballyPositioned { onBounds(it.boundsInWindow()) }
-            .clip(IOSCornerMedium)
+            .clip(cardShape)
             .background(cardBg)
-            .border(0.5.dp, cardBorder, IOSCornerMedium)
+            .border(0.5.dp, cardBorder, cardShape)
             .combinedClickable(
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -526,7 +546,7 @@ private fun HistoryCard(
                     onLongClick()
                 },
             )
-            .padding(14.dp),
+            .padding(if (courseTable) 16.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selectionMode) {
@@ -564,7 +584,7 @@ private fun HistoryCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(60.dp)
-                    .clip(IOSCornerSmall)
+                    .clip(coverShape)
                     .background(iosTertiaryBackground()),
             )
             if (item.favorite) {
@@ -592,7 +612,7 @@ private fun HistoryCard(
                 maxLines = 1,
                 color = iosLabel(),
                 fontWeight = FontWeight.Medium,
-                fontSize = 16.sp,
+                fontSize = if (courseTable) 17.sp else 16.sp,
                 letterSpacing = (-0.2).sp,
             )
             Text(

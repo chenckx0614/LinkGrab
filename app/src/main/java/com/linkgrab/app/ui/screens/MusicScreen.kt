@@ -55,6 +55,8 @@ import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.linkgrab.app.data.api.MusicParser
 import com.linkgrab.app.data.model.MusicResult
 import com.linkgrab.app.ui.theme.IOS26BlurHeader
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.Music
 import com.linkgrab.app.ui.theme.IOS26Button
 import com.linkgrab.app.ui.theme.pageHeaderHeight
 import com.linkgrab.app.ui.theme.pageHeaderScrollThresholdPx
@@ -129,7 +131,7 @@ fun MusicScreen(onBack: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Spacer(Modifier.height(20.dp))
-                IOS26IconCapsule("🎵", iosBlue())
+                IOS26IconCapsule(NexioIcons.Music, iosBlue())
                 Spacer(Modifier.height(20.dp))
                 Text(
                     "音乐解析下载",
@@ -195,7 +197,12 @@ fun MusicScreen(onBack: () -> Unit) {
                                         .background(iosBlue().copy(alpha = 0.12f)),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text("♪", fontSize = 26.sp, color = iosBlue())
+                                    androidx.compose.material3.Icon(
+                                        NexioIcons.Music,
+                                        contentDescription = null,
+                                        tint = iosBlue(),
+                                        modifier = Modifier.size(26.dp),
+                                    )
                                 }
                             }
                             Spacer(Modifier.width(14.dp))

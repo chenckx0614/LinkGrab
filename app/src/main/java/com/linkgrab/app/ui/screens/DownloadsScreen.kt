@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,6 +50,13 @@ import com.linkgrab.app.ui.theme.IOS26Canvas
 import androidx.compose.foundation.background
 import com.linkgrab.app.ui.theme.IOS26Divider
 import com.linkgrab.app.ui.theme.IOS26IconSize
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.Download
+import com.haooz.nexioui.icon.extended.Folder
+import com.haooz.nexioui.icon.extended.Store
+import com.linkgrab.app.ui.designsystem.SettingsAccent
+import com.linkgrab.app.ui.designsystem.SettingsEntryIcon
+import com.linkgrab.app.ui.theme.LocalCourseTableStyle
 import com.linkgrab.app.ui.theme.IOS26ListRow
 import com.linkgrab.app.ui.theme.IOS26PageHeader
 import com.linkgrab.app.ui.theme.IOS26Panel
@@ -117,13 +125,23 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
 
             // ---- 队列设置 ----
             item {
-                IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
+                val courseTable = LocalCourseTableStyle.current
+                IOS26Panel(Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 10.dp),
+                            .padding(
+                                start = if (courseTable) 16.dp else 0.dp,
+                                end = if (courseTable) 13.dp else 0.dp,
+                                top = if (courseTable) 14.dp else 10.dp,
+                                bottom = if (courseTable) 14.dp else 10.dp,
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (courseTable) {
+                            SettingsEntryIcon(SettingsAccent.Blue, NexioIcons.Download)
+                            Spacer(Modifier.width(16.dp))
+                        }
                         Column(Modifier.weight(1f)) {
                             Text("同时下载", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = iosLabel())
                             Text("并发数，下一批下载生效", fontSize = 14.sp, color = iosSecondaryLabel(), modifier = Modifier.padding(top = 2.dp))
@@ -152,6 +170,7 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     IOS26ListRow(
                         "自动整理",
                         "按平台/日期归档到子文件夹",
+                        leading = { SettingsEntryIcon(SettingsAccent.Orange, NexioIcons.Folder) },
                     ) {
                         IOS26Switch(checked = autoOrganize, onCheckedChange = { viewModel.setAutoOrganize(it) })
                     }
@@ -160,6 +179,7 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                         "保存位置",
                         saveTreeName?.let { "自定义目录：$it" }
                             ?: "默认存到相册 / 视频库的 LinkGrab 文件夹",
+                        leading = { SettingsEntryIcon(SettingsAccent.Green, NexioIcons.Store) },
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (saveTreeName != null) {

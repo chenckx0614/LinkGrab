@@ -1,5 +1,6 @@
 package com.haooz.nexioui.iconbutton
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -85,6 +86,11 @@ fun IconButton(
     highlightRadiusScale: Float = 1f,
     backdropAlpha: Float = 1f,
     shadowAlpha: Float = 1f,
+    /**
+     * 容器（玻璃底 + 投影 + 描边）的可见度：0 = 只剩图标，1 = 完整圆钮。
+     * 顶栏用它做「页面停在顶部时无痕、滚动后玻璃长出来」。
+     */
+    containerAlpha: Float = 1f,
     iconTint: Color = Color.Unspecified,
     containerColor: Color = Color.Unspecified,
     performHapticFeedback: Boolean = true,
@@ -103,12 +109,20 @@ fun IconButton(
             radiusScale = { highlightRadiusScale },
         )
     }
+    // 浅色页面底色是 #F7F7F7，玻璃底 76% 的 #FAFAFA 和它几乎同色，圆钮本体看不见，
+    // 只剩外圈投影孤零零显成一层灰「圆罩」。提亮到 88% 纯白让圆面立住。
     val resolvedContainerColor = when {
         containerColor != Color.Unspecified -> containerColor
-        isLightTheme -> Color(0xFFFAFAFA).copy(alpha = NexioMaterial.glassSurfaceAlpha(0.76f, true))
+        isLightTheme -> Color.White.copy(alpha = NexioMaterial.glassSurfaceAlpha(0.88f, true))
         else -> colorScheme.surfaceContainer.copy(alpha = NexioMaterial.glassSurfaceAlpha(0.84f, false))
     }
-    val shadowColor = if (isLightTheme) Color(0x12000000) else Color(0x20000000)
+    // 投影同时收一档：过重的散射会在圆外糊一圈脏边。
+    val shadowColor = if (isLightTheme) Color(0x0E000000) else Color(0x1C000000)
+    val hairlineColor = if (isLightTheme) Color.Black.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.12f)
+    // 容器色随可见度一起淡，0 时完全不画，避免残留一层灰圆
+    val visibleContainerColor = resolvedContainerColor.copy(
+        alpha = resolvedContainerColor.alpha * containerAlpha,
+    )
     val interactionSource = remember { MutableInteractionSource() }
 
     // drawBackdrop 按引用比较 shape / effects / onDrawSurface，lambda 必须 remember。
@@ -139,8 +153,8 @@ fun IconButton(
             }
         }
     }
-    val buttonOnDrawSurface: DrawScope.() -> Unit = remember(resolvedContainerColor) {
-        { drawRect(resolvedContainerColor) }
+    val buttonOnDrawSurface: DrawScope.() -> Unit = remember(visibleContainerColor) {
+        { drawRect(visibleContainerColor) }
     }
 
     Box(
@@ -166,7 +180,7 @@ fun IconButton(
                 translationY = drag.translationY
             }
             .drawBehind {
-                if (shadowAlpha > 0.01f) {
+                if (shadowAlpha > 0.01f && containerAlpha > 0.005f) {
                     val blurRadius = 10f * density * shadowAlpha
                     val shadowSpread = 2f * density * shadowAlpha
                     val outerRadius = size.minDimension / 2f + shadowSpread
@@ -194,7 +208,9 @@ fun IconButton(
                     }
                     drawBlurredPathShadow(
                         path = path,
-                        color = shadowColor.copy(alpha = (shadowColor.alpha * 3.2f).coerceAtMost(1f)),
+                        color = shadowColor.copy(
+                            alpha = (shadowColor.alpha * 2.4f * containerAlpha).coerceAtMost(1f),
+                        ),
                         blurRadius = blurRadius.coerceAtLeast(0.1f),
                     )
                 }
@@ -209,9 +225,15 @@ fun IconButton(
                     shadow = null,
                     shape = buttonShapeBlock,
                     effects = buttonEffects,
-                    layerBlock = { alpha = backdropAlpha },
+                    layerBlock = { alpha = backdropAlpha * containerAlpha },
                     // 无材质档不跑 shader，必须保留容器色，否则按钮会变成透空圆孔。
                     onDrawSurface = if (glassEffectsOn) null else buttonOnDrawSurface,
+                )
+                // 半像素描边给出干净的圆边，浅色页面上圆面与背景才分得开。
+                .border(
+                    0.5.dp,
+                    hairlineColor.copy(alpha = hairlineColor.alpha * containerAlpha),
+                    ContinuousCapsule(),
                 )
                 .zIndex(0f),
         )

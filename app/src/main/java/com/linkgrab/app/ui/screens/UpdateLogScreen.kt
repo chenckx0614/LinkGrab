@@ -29,6 +29,14 @@ data class UpdateLogItem(val version: String, val date: String, val changes: Lis
  * 一天里发好几个包时日志列表不再被版本号刷屏。
  */
 private val rawRecentLogs = listOf(
+    UpdateLogItem("3.4.35", "2026-12-01", listOf(
+        "页面切换动画调快一档，进出更利落",
+        "顶栏圆按钮停在页面顶部时不带底色，滑动后才浮出玻璃",
+        "设置项图标与文字的间距收窄",
+        "历史、下载、更新日志也换成带彩色图标的卡片行",
+        "界面底色调成更接近系统设置的灰",
+        "工具页的表情图标换成矢量图标",
+    )),
     UpdateLogItem("3.4.34", "2026-12-01", listOf(
         "设置页换成课程表那套排版，每项前面带一个彩色小图标",
         "弹窗改成贴底的大圆角面板，按钮不再铺一整块色",
@@ -427,7 +435,7 @@ fun UpdateLogScreen(onBack: () -> Unit) {
 
 @Composable
 private fun UpdateLogCard(item: UpdateLogItem) {
-    IOS26Panel {
+    IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
         Text(
             "v${item.version}",
             fontSize = 19.sp,

@@ -731,6 +731,32 @@ fun IOS26IconCapsule(
     }
 }
 
+/**
+ * 矢量版图标胶囊：emoji 在个别设备/系统版本上字形不一致（甚至被渲染成彩色的），
+ * 换矢量图标后与设置页的彩色方图标是同一套语言。
+ */
+@Composable
+fun IOS26IconCapsule(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color = iosBlue(),
+    size: androidx.compose.ui.unit.Dp = 72.dp,
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(com.haooz.softglass.shape.ContinuousRoundedRectangle(size * 0.30f))
+            .background(tint.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.material3.Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(size * 0.46f),
+        )
+    }
+}
+
 // MARK: - Divider
 
 @Composable
@@ -773,13 +799,16 @@ fun IOS26BlurHeader(
     scrolled: Boolean,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    /** 外部推进来的材质可见度（吸顶页要在 overlay 里共用同一条进度）。null 时自己按 [scrolled] 算。 */
+    materialAlpha: Float? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val progress by animateFloatAsState(
+    val ownProgress by animateFloatAsState(
         targetValue = if (scrolled) 1f else 0f,
         animationSpec = tween(LinkGrabUi.MaterialDuration),
         label = "ios26HeaderProgress",
     )
+    val progress = materialAlpha ?: ownProgress
     val bg = iosBackground()
     val titleColor = iosLabel()
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -880,6 +909,13 @@ fun IOS26StickyPage(
                 listState.firstVisibleItemScrollOffset >= scrollThreshold
         }
     }
+    // 材质可见度提到这一层：吸顶栏和 overlay 里的圆钮要共用同一条进度，
+    // 否则页面顶部的按钮会一直顶着圆底，滚下去才「本该如此」。
+    val headerAlpha by animateFloatAsState(
+        targetValue = if (scrolled) 1f else 0f,
+        animationSpec = tween(LinkGrabUi.MaterialDuration),
+        label = "ios26StickyAlpha",
+    )
     val backdrop = rememberLayerBackdrop()
     // 无材质档没有东西可采样，录制层一律不挂
     val glassOn = glassRecordingActive()
@@ -916,10 +952,14 @@ fun IOS26StickyPage(
                 scrolled = scrolled,
                 modifier = Modifier.align(Alignment.TopCenter),
                 onBack = onBack,
+                materialAlpha = headerAlpha,
                 actions = actions,
             )
-            // 浮层最后画：盖在吸顶栏之上
-            overlay(backdrop)
+            // 浮层最后画：盖在吸顶栏之上。放在 provider 里，浮层中的圆钮才知道
+            // 现在该不该露出玻璃底。
+            CompositionLocalProvider(LocalTopBarMaterialAlpha provides headerAlpha) {
+                overlay(backdrop)
+            }
         }
     }
 }
@@ -937,12 +977,16 @@ fun IOS26BackButton(
     backdrop: GlassBackdrop? = null,
 ) {
     if (backdrop != null) {
+        // 页面停在顶部时按钮不留底色/投影，只显示箭头；滚动后玻璃圆才长出来。
+        // 这个可见度来自 IOS26BlurHeader 的滚动进度（LocalTopBarMaterialAlpha）。
+        val materialAlpha = LocalTopBarMaterialAlpha.current
         com.haooz.nexioui.iconbutton.IconButton(
             onClick = onClick,
             backdrop = backdrop,
             icon = com.linkgrab.app.ui.glass.IosChevronLeft,
             contentDescription = "返回",
             modifier = modifier,
+            containerAlpha = materialAlpha,
         )
         return
     }

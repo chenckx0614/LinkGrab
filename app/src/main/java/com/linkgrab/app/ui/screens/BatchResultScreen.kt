@@ -39,6 +39,9 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.crossfade
 import com.linkgrab.app.data.model.MediaType
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.Close
+import com.haooz.nexioui.icon.extended.Photos
 import com.linkgrab.app.ui.theme.IOS26Canvas
 import com.linkgrab.app.ui.theme.IOS26PageHeader
 import com.linkgrab.app.ui.theme.IOS26Panel
@@ -202,7 +205,12 @@ private fun BatchCard(item: BatchParseItem, selected: Boolean, onToggle: () -> U
                         modifier = Modifier.size(64.dp),
                     )
                 } else {
-                    Text(if (item.isSuccess) "图" else "✕", fontSize = 18.sp, color = iosSecondaryLabel())
+                    androidx.compose.material3.Icon(
+                        imageVector = if (item.isSuccess) NexioIcons.Photos else NexioIcons.Close,
+                        contentDescription = null,
+                        tint = iosSecondaryLabel(),
+                        modifier = Modifier.size(24.dp),
+                    )
                 }
             }
 

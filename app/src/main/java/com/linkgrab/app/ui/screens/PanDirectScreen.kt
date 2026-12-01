@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -58,6 +59,10 @@ import com.linkgrab.app.data.api.QuarkDirectLink
 import com.linkgrab.app.data.api.QuarkFile
 import com.linkgrab.app.data.api.QuarkPan
 import com.linkgrab.app.ui.theme.IOS26BlurHeader
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.CloudFill
+import com.haooz.nexioui.icon.extended.File
+import com.haooz.nexioui.icon.extended.Folder
 import com.linkgrab.app.ui.theme.IOS26Button
 import com.linkgrab.app.ui.theme.pageHeaderHeight
 import com.linkgrab.app.ui.theme.IOS26IconCapsule
@@ -231,7 +236,7 @@ fun PanDirectScreen(
             ) {
                 item {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                        IOS26IconCapsule("☁️", iosBlue())
+                        IOS26IconCapsule(NexioIcons.CloudFill, iosBlue())
                         Spacer(Modifier.height(14.dp))
                         Text(
                             "网盘直链",
@@ -503,10 +508,11 @@ private fun QuarkFileRow(file: QuarkFile, busy: Boolean, onClick: () -> Unit) {
             }
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Text(
-            if (file.isFolder) "📁" else "📄",
-            fontSize = 20.sp,
-            modifier = Modifier.width(32.dp),
+        androidx.compose.material3.Icon(
+            imageVector = if (file.isFolder) NexioIcons.Folder else NexioIcons.File,
+            contentDescription = null,
+            tint = if (file.isFolder) iosBlue() else iosSecondaryLabel(),
+            modifier = Modifier.width(32.dp).size(22.dp),
         )
         Column(Modifier.weight(1f)) {
             Text(

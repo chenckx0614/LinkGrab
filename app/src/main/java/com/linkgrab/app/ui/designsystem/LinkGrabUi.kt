@@ -54,7 +54,7 @@ fun linkGrabUiColors(dark: Boolean, accent: Color = Color(0xFF3482FF)) = if (dar
     primaryContainer = Color(0xFFEAF2FF), onPrimaryContainer = Color(0xFF1A1A1A),
     outline = Color(0xFF999999), error = Color(0xFFFFABA3), onError = Color(0xFF541C19),
 ) else lightColorScheme(
-    background = Color(0xFFF7F7F7), onBackground = Color(0xFF1A1A1A),
+    background = Color(0xFFF4F4F4), onBackground = Color(0xFF1A1A1A),
     surface = Color.White, onSurface = Color(0xFF1A1A1A),
     surfaceVariant = Color(0xFFECECEC), onSurfaceVariant = Color(0xFF777777),
     primary = accent, onPrimary = Color.White,
@@ -112,13 +112,15 @@ fun PreferenceRow(
                 top = if (courseTable) 14.dp else 12.dp,
                 bottom = if (courseTable) 14.dp else 12.dp,
             ),
+        // 图标↔文字、文字↔右侧控件都走同一个间距。以前这里在 leading 后面又垫了 4dp
+        // Spacer，而 Spacer 本身也算一个 child、照样吃 spacedBy，实际间距变成
+        // 12 + 4 + 12 = 28dp，比课程表的 16dp 宽了近一倍。
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (courseTable) 16.dp else 12.dp),
     ) {
         // 彩色方图标是课程表设置页最显眼的特征，只在这一档出现
         if (courseTable && leading != null) {
             leading()
-            Spacer(Modifier.width(4.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(

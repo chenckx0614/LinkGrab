@@ -265,21 +265,25 @@ private val guideFinishEnter: EnterTransition =
  * 转场窗口内底栏的采样层已摘除（见 transitioning），WebView 已延迟挂载（GameScreen）。
  */
 
-/** Nexio 式次级页：新页覆盖、下层让位 28%，进出都比上一版慢一档。 */
+/**
+ * Nexio 式次级页：新页覆盖、下层让位 24%。
+ * 时长与课程表对齐（进 600 / 出 320，见其 AppNavHost 的 NAV_ENTER_DURATION / NAV_EXIT_DURATION），
+ * 比上一版（720 / 480）利落一档。
+ */
 private val hyperPushEnter: EnterTransition = slideInHorizontally(
-    animationSpec = tween(720, easing = hyperEnterEasing),
+    animationSpec = tween(600, easing = hyperEnterEasing),
     initialOffsetX = { it },
 )
 private val hyperPushExit: ExitTransition = slideOutHorizontally(
-    animationSpec = tween(720, easing = hyperEnterEasing),
-    targetOffsetX = { -(it * 28 / 100) },
+    animationSpec = tween(600, easing = hyperEnterEasing),
+    targetOffsetX = { -(it * 24 / 100) },
 )
 private val hyperPopEnter: EnterTransition = slideInHorizontally(
-    animationSpec = tween(480, easing = hyperExitEasing),
-    initialOffsetX = { -(it * 28 / 100) },
+    animationSpec = tween(320, easing = hyperExitEasing),
+    initialOffsetX = { -(it * 24 / 100) },
 )
 private val hyperPopExit: ExitTransition = slideOutHorizontally(
-    animationSpec = tween(480, easing = hyperExitEasing),
+    animationSpec = tween(320, easing = hyperExitEasing),
     targetOffsetX = { it },
 )
 
@@ -330,7 +334,7 @@ private fun IOSPageSurface(content: @Composable () -> Unit) {
     LaunchedEffect(target) {
         lastTarget = target
         if (cover.value != target) {
-            val duration = if (target == 1f) 720 else 480
+            val duration = if (target == 1f) 600 else 320
             val easing = if (target == 1f) hyperEnterEasing else hyperExitEasing
             cover.animateTo(target, tween(duration, easing = easing))
         }
