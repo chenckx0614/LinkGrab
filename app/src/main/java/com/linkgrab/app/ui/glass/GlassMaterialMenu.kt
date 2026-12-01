@@ -19,17 +19,16 @@ fun materialLabel(level: GlassMaterialLevel?): String =
     materialEntries().firstOrNull { it.first == (level ?: GlassMaterialLevel.SOFT) }?.second ?: "柔光玻璃"
 
 /**
- * 设置行上的材质下拉：玻璃面板从这一行长出来，当前档位打勾。
- *
- * 定位和展开动画交给 nexioui（见 [NexioMenu]），触发区就是这一行本身，
- * 所以面板右缘自然对齐行的右缘、从行的位置往下展开。
+ * 设置行上的材质下拉：玻璃面板从行尾的「当前档位 + 箭头」原位长出来，当前档位打勾。
+ * 展开机制见 [NexioRowMenu]。
  *
  * @param expanded 是否展开
  * @param onExpandedChange 展开状态变化
  * @param selected 当前档位
  * @param onSelect 选中档位（收起由库负责）
  * @param onFractionChange 展开进度回调，页面据此决定要不要继续录制玻璃采样层
- * @param trigger 触发区：设置行
+ * @param trailing 行尾内容：当前档位名 + 上下箭头
+ * @param row 整行内容，参数是行尾 slot，调用方塞进列表行的内容 lambda
  */
 @Composable
 fun MaterialMenu(
@@ -39,9 +38,10 @@ fun MaterialMenu(
     onSelect: (GlassMaterialLevel) -> Unit,
     modifier: Modifier = Modifier,
     onFractionChange: (Float) -> Unit = {},
-    trigger: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+    row: @Composable (@Composable () -> Unit) -> Unit,
 ) {
-    NexioMenu(
+    NexioRowMenu(
         show = expanded,
         onDismiss = { onExpandedChange(false) },
         items = materialEntries().map { (level, label) ->
@@ -54,6 +54,7 @@ fun MaterialMenu(
         backdrop = LocalPageBackdrop.current,
         modifier = modifier,
         onFractionChange = onFractionChange,
-        trigger = trigger,
+        trailing = trailing,
+        row = row,
     )
 }

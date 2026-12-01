@@ -21,7 +21,7 @@ import com.linkgrab.app.ui.designsystem.SettingsAccent
 import com.linkgrab.app.ui.designsystem.SettingsEntryIcon
 import com.linkgrab.app.ui.theme.LocalCourseTableStyle
 import com.linkgrab.app.ui.glass.MaterialMenu
-import com.linkgrab.app.ui.glass.NexioMenu
+import com.linkgrab.app.ui.glass.NexioRowMenu
 import com.linkgrab.app.ui.glass.materialEntries
 import com.linkgrab.app.ui.glass.materialLabel
 import androidx.compose.runtime.mutableFloatStateOf
@@ -164,7 +164,7 @@ fun SettingsScreen(
             item {
                 SectionLabel("外观")
                 IOS26Panel(Modifier.fillMaxWidth()) {
-                    // 应用材质效果：一行入口 + 从这一行长出来的玻璃下拉（四档，见 MaterialMenu）
+                    // 应用材质效果：玻璃下拉从行尾的「当前档位 + 箭头」原位长出来（见 MaterialMenu）
                     val materialHaptic = LocalHapticFeedback.current
                     MaterialMenu(
                         expanded = materialExpanded,
@@ -172,16 +172,7 @@ fun SettingsScreen(
                         selected = material ?: GlassMaterialLevel.SOFT,
                         onSelect = { viewModel.setMaterial(it) },
                         onFractionChange = { materialFraction = it },
-                    ) {
-                        IOS26ListRow(
-                            "应用材质效果",
-                            "底栏、按钮和菜单的玻璃质感",
-                            onClick = {
-                                materialHaptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                materialExpanded = !materialExpanded
-                            },
-                            leading = { SettingsEntryIcon(SettingsAccent.Purple, NexioIcons.Layers) },
-                        ) {
+                        trailing = {
                             Text(
                                 materialLabel(material),
                                 color = iosSecondaryLabel(),
@@ -195,14 +186,26 @@ fun SettingsScreen(
                                 colorFilter = ColorFilter.tint(iosDisclosureColor()),
                                 modifier = Modifier.size(width = 10.dp, height = 16.dp),
                             )
+                        },
+                    ) { trailingSlot ->
+                        IOS26ListRow(
+                            "应用材质效果",
+                            "底栏、按钮和菜单的玻璃质感",
+                            onClick = {
+                                materialHaptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                materialExpanded = !materialExpanded
+                            },
+                            leading = { SettingsEntryIcon(SettingsAccent.Purple, NexioIcons.Layers) },
+                        ) {
+                            trailingSlot()
                         }
                     }
                     // 深色模式：下载源同款下拉选择（点击展开、当前项打勾、选中即收起）
                     val modeName = when (colorMode) { 0 -> "跟随系统"; 2 -> "深色"; else -> "浅色" }
                     var modeExpanded by remember { mutableStateOf(false) }
                     val hapticFeedback = LocalHapticFeedback.current
-                    // 深色模式：和材质下拉同一套（从这一行长出来，当前项打勾）
-                    NexioMenu(
+                    // 深色模式：和材质下拉同一套（从行尾原位长出来，当前项打勾）
+                    NexioRowMenu(
                         show = modeExpanded,
                         onDismiss = { modeExpanded = false },
                         items = listOf(
@@ -212,31 +215,33 @@ fun SettingsScreen(
                         ),
                         backdrop = LocalPageBackdrop.current,
                         onFractionChange = { modeFraction = it },
-                        trigger = {
-                            IOS26ListRow(
-                                "深色模式",
-                                "控制应用的明暗外观",
-                                onClick = {
-                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                    modeExpanded = !modeExpanded
-                                },
-                                leading = { SettingsEntryIcon(SettingsAccent.Indigo, NexioIcons.Theme) },
-                            ) {
-                                Text(
-                                    modeName,
-                                    color = iosSecondaryLabel(),
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp,
-                                )
-                                Image(
-                                    imageVector = NexioIcons.Basic.ArrowUpDown,
-                                    contentDescription = null,
-                                    colorFilter = ColorFilter.tint(iosDisclosureColor()),
-                                    modifier = Modifier.size(width = 10.dp, height = 16.dp),
-                                )
-                            }
+                        trailing = {
+                            Text(
+                                modeName,
+                                color = iosSecondaryLabel(),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                            )
+                            Image(
+                                imageVector = NexioIcons.Basic.ArrowUpDown,
+                                contentDescription = null,
+                                colorFilter = ColorFilter.tint(iosDisclosureColor()),
+                                modifier = Modifier.size(width = 10.dp, height = 16.dp),
+                            )
                         },
-                    )
+                    ) { trailingSlot ->
+                        IOS26ListRow(
+                            "深色模式",
+                            "控制应用的明暗外观",
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                modeExpanded = !modeExpanded
+                            },
+                            leading = { SettingsEntryIcon(SettingsAccent.Indigo, NexioIcons.Theme) },
+                        ) {
+                            trailingSlot()
+                        }
+                    }
                     IOS26Divider(Modifier.padding(vertical = 4.dp))
                     IOS26ListRow(
                         "莫奈取色",

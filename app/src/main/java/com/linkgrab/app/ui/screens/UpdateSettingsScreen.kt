@@ -34,7 +34,7 @@ import com.linkgrab.app.ui.designsystem.SettingsAccent
 import com.linkgrab.app.ui.designsystem.SettingsEntryIcon
 import com.linkgrab.app.ui.theme.LocalCourseTableStyle
 import com.linkgrab.app.BuildConfig
-import com.linkgrab.app.ui.glass.NexioMenu
+import com.linkgrab.app.ui.glass.NexioRowMenu
 import com.linkgrab.app.ui.theme.IOS26Canvas
 import com.linkgrab.app.ui.theme.IOS26Divider
 import com.linkgrab.app.ui.theme.IOS26IconSize
@@ -172,7 +172,7 @@ fun UpdateSettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     }
                     IOS26Divider(Modifier.padding(vertical = 4.dp))
                     // 下载源：和「应用材质效果」「深色模式」同一套下拉，从这一行长出来
-                    NexioMenu(
+                    NexioRowMenu(
                         show = sourceExpanded,
                         onDismiss = { sourceExpanded = false },
                         items = listOf(
@@ -195,16 +195,7 @@ fun UpdateSettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                         ),
                         backdrop = LocalPageBackdrop.current,
                         onFractionChange = { sourceFraction = it },
-                    ) {
-                        IOS26ListRow(
-                            "下载源",
-                            "选择检查更新与下载安装包的仓库",
-                            onClick = {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                sourceExpanded = !sourceExpanded
-                            },
-                            leading = { SettingsEntryIcon(SettingsAccent.Cyan, NexioIcons.CloudFill) },
-                        ) {
+                        trailing = {
                             Text(
                                 if (downloadSource == "github") "GitHub" else "Gitee",
                                 color = iosSecondaryLabel(),
@@ -217,6 +208,18 @@ fun UpdateSettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                                 colorFilter = ColorFilter.tint(iosDisclosureColor()),
                                 modifier = Modifier.size(width = 10.dp, height = 16.dp),
                             )
+                        },
+                    ) { trailingSlot ->
+                        IOS26ListRow(
+                            "下载源",
+                            "选择检查更新与下载安装包的仓库",
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                sourceExpanded = !sourceExpanded
+                            },
+                            leading = { SettingsEntryIcon(SettingsAccent.Cyan, NexioIcons.CloudFill) },
+                        ) {
+                            trailingSlot()
                         }
                     }
                 }
