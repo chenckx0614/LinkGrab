@@ -26,8 +26,8 @@ private val tabs = listOf(
 /**
  * 主界面底栏，按材质档位分流：
  *
- * - **液态档**：用回 3.4.12 之前那一版 iOS 悬浮胶囊（[IosLiquidBottomTabs]）——整条通栏玻璃胶囊，
- *   选中项靠「强调色捕获层 + 玻璃滑块」变成实色，按压时滑块会跟手拉伸；
+ * - **液态档**：3.1.0 那版液态玻璃底栏（[LiquidGlassBottomTabs]）——玻璃胶囊 + 染色捕获层
+ *   + 采样双 backdrop 的折射滑块，按压/拖动时滑块带色散和 squash & stretch；
  * - **其余档位**（柔光 / 清透磨砂 / 无材质）：nexioui 的 [BottomBar]，选中只是滑块到位，图标颜色不变。
  *
  * 两套底栏的页签、选中值和回调完全一致，切档当场换外观，不用重启。
@@ -41,7 +41,7 @@ fun LinkGrabBottomBar(
 ) {
     val index = selectedTabIndex().coerceIn(0, tabs.lastIndex)
     if (LocalGlassMaterialLevel.current == GlassMaterialLevel.LIQUID) {
-        IosLiquidBottomTabs(
+        LiquidGlassBottomTabs(
             selectedTabIndex = { index },
             onTabSelected = onTabSelected,
             backdrop = backdrop,
@@ -50,9 +50,9 @@ fun LinkGrabBottomBar(
             // 不铺满：3 格 = 屏宽 63%，居中悬浮。通栏那种长度看着不像 iOS 的底栏。
             modifier = modifier.fillMaxWidth(TAB_WIDTH_FRACTION * tabs.size),
         ) {
-            IosLiquidBottomTab(Icons.Default.Home, "首页", index = 0)
-            IosLiquidBottomTab(Icons.Default.Person, "我的", index = 1)
-            IosLiquidBottomTab(Icons.Default.Build, "工具箱", index = 2)
+            LiquidGlassBottomTab(Icons.Default.Home, "首页")
+            LiquidGlassBottomTab(Icons.Default.Person, "我的")
+            LiquidGlassBottomTab(Icons.Default.Build, "工具箱")
         }
     } else {
         BottomBar(

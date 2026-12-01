@@ -16,8 +16,8 @@ android {
         applicationId = "com.linkgrab.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 420
-        versionName = "3.4.27"
+        versionCode = 421
+        versionName = "3.4.28"
     }
 
     // 永久签名：密钥在 app/linkgrab-sign.jks（已 gitignore），密码在 local.properties
@@ -116,6 +116,12 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation("androidx.compose.material:material-icons-extended")
+
+    // 液态档底栏（LiquidGlassBottomBar）用 3.1.0 那版 Kyant backdrop 玻璃：
+    // 内置的 SoftGlass 是它的 fork，但没有把 lens/chromaticAberration 这些
+    // 折射算子暴露成独立 effect，只有封装的四档材质，做不出「液体」的手感。
+    // 版本与 constraints 里的 Compose 1.11.1 对齐（2.0.0 正是按 1.11.1 编的）。
+    implementation("io.github.kyant0:backdrop:2.0.0")
 
     // Cronet = Chromium 网络栈（TLS 指纹与真实 Chrome 一致）。
     // 小红书 Shield 会按 TLS 指纹拦截普通 HTTP 客户端，高星项目

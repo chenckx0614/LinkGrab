@@ -3,6 +3,7 @@ package com.linkgrab.app.ui.glass
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -11,51 +12,55 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastCoerceIn
@@ -63,14 +68,19 @@ import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import com.haooz.nexioui.interaction.DampedDragAnimation
 import com.haooz.nexioui.interaction.InteractiveHighlight
-import com.haooz.softglass.GlassMaterialLevel
 import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.glass.LiquidLens
-import com.haooz.softglass.glass.TokenTone
 import com.haooz.softglass.shape.ContinuousCapsule
-import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
 import com.linkgrab.app.ui.theme.isInDarkTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -81,53 +91,44 @@ import kotlin.math.floor
 import kotlin.math.sign
 
 /**
- * 悬浮胶囊底栏（类 iOS 那一版的外观），目前只给液态档用。
+ * 液态玻璃底栏——就是 3.1.0 那版，原样搬回来的。
  *
- * 照课程表液态档的观感：图标全程不变色，选中感只来自那块玻璃滑块。
- * 自下而上三层：**整条玻璃** → **滑块玻璃** → **全部页签**。
+ * 三层结构 + 统一手势层：
+ * 1. **可见层**：玻璃胶囊容器（vibrancy + blur 8dp + lens），按压时整板轻微撑开；
+ * 2. **捕获层**：页签以强调色渲染进独立 backdrop 层（alpha = 0，屏幕上看不见），
+ *    按压时放大 1.2 倍，只透过玻璃滑块的折射显形——「选中项变实色」就是这么来的；
+ * 3. **玻璃滑块**：采样「页面 + 捕获层」双 backdrop，带色散 lens（chromaticAberration）
+ *    与按压高光/投影/内阴影，跟着拖动速度做 squash & stretch。
  *
- * 图标全部画在两层玻璃之上、位置固定不动：滑块只是一块玻璃从图标底下滑过去，
- * 谁被它盖住谁就在按压时放大。所以图标永远只有一份，既不会重影，也不会在
- * 滑块飞向另一格的过程中"半路换个图标"。
+ * 手势统一在最上面一层处理（标签本身不可点）：按下标签→胶囊飞过去并保持按压；
+ * 按住拖动→1:1 跟手、面板视差；松手→吸附最近标签并立即回调。
  *
- * 课程表那套「录制副本 + 滑块采样玻璃」本地跑不通：玻璃 shader 会改写采样结果的
- * alpha，滑块永远是半透明，把下面可见层那份图标透出来，和折射偏移过的那份错开成重影。
- *
- * 材质全部走 [softGlass]，四档材质只由档位决定，这里不再出现任何玻璃参数。
- *
- * 手势（统一层处理，标签本身不可点）：
- * - 按下标签 → 胶囊飞过去并保持按压高光
- * - 按住拖动 → 1:1 跟手，面板视差偏移
- * - 松手 → 吸附最近标签并提交选中（立即回调，不等 snapshotFlow 下一拍）
+ * 采样源复用 SoftGlass 那套（[GlassBackdrop] 本来就是 Kyant backdrop 的 fork，
+ * 接口同构），中间只隔一个 [GlassBackdropAsKyant] 转发，不需要录第二遍全屏层。
  */
-/** 图标随按压放大的比例来源：参数是页签下标，只有被滑块盖住的那一项会放大。 */
-internal val LocalIosBottomTabScale = staticCompositionLocalOf<(Int) -> Float> { { 1f } }
+internal val LocalLiquidGlassTabScale = staticCompositionLocalOf { { 1f } }
 
-/** 底部导航 tab：纯视觉；手势由 [IosLiquidBottomTabs] 统一层处理。 */
+/** 底部导航 tab：纯视觉；手势由 [LiquidGlassBottomTabs] 统一层处理。 */
 @Composable
-fun RowScope.IosLiquidBottomTab(
+fun RowScope.LiquidGlassBottomTab(
     icon: ImageVector,
     label: String,
-    index: Int,
     modifier: Modifier = Modifier,
 ) {
+    val scale = LocalLiquidGlassTabScale.current
     val isLightTheme = !isInDarkTheme()
-    val scale = LocalIosBottomTabScale.current
-    // 所有页签一个颜色，选中与否不靠变色区分（课程表也是这么做的）
     val contentColor =
-        if (isLightTheme) Color(0xFF1A1A1A).copy(alpha = 0.8f)
-        else Color.White.copy(alpha = 0.8f)
-    // 排版：图标走固定 24dp 方盒居中，文字固定行高并去掉字体自带的上下留白，
-    // 两者再整体垂直居中 —— 之前直接 Icon+Text 叠放时，字体的 ascent/descent
-    // 留白会把文字往下顶，图标相对文字看起来就不在一条中轴上（"有点斜"）。
-    // 不加 clip：按压缩放会让图标文字超出本格，裁剪会把放大后的边缘啃掉一块
+        if (isLightTheme) Color(0xFF1A1A1A).copy(alpha = 0.75f)
+        else Color.White.copy(alpha = 0.75f)
+    // 排版：图标走固定 24dp 方盒居中，文字固定行高，两者整体垂直居中。
+    // 不加 clip：捕获层放大 1.2 倍时，裁剪会把放大后的边缘啃掉一块。
     Column(
         modifier
             .semantics { role = Role.Tab }
             .fillMaxHeight()
             .weight(1f)
             .graphicsLayer {
-                val s = scale(index)
+                val s = scale()
                 scaleX = s
                 scaleY = s
             },
@@ -146,7 +147,7 @@ fun RowScope.IosLiquidBottomTab(
         Text(
             label,
             fontSize = 11.sp,
-            // 固定行高 + 去掉 font padding：文字块高度确定，中点才和图标对齐
+            // 固定行高：文字块高度确定，中点才和图标对齐
             lineHeight = 12.sp,
             color = contentColor,
             textAlign = TextAlign.Center,
@@ -158,7 +159,7 @@ fun RowScope.IosLiquidBottomTab(
 }
 
 @Composable
-fun IosLiquidBottomTabs(
+fun LiquidGlassBottomTabs(
     selectedTabIndex: () -> Int,
     onTabSelected: (index: Int) -> Unit,
     backdrop: GlassBackdrop,
@@ -170,24 +171,24 @@ fun IosLiquidBottomTabs(
     content: @Composable RowScope.() -> Unit,
 ) {
     val isLightTheme = !isInDarkTheme()
+    // 选中项的实色：浅色下是黑字，深色下是白字。它只出现在捕获层里，
+    // 靠滑块玻璃的折射显形，不会在别处露出来。
+    val accentColor = if (isLightTheme) Color.Black else Color.White
+    // 深色下只压一层薄黑：alpha 一高（原来 0.72）就把 blur 采样出来的背景盖死，
+    // 底栏变成一块纯黑塑料板。0.34 能压住亮度，又能透出底下内容的模糊光斑。
     val containerColor =
         if (isLightTheme) Color(0xFFFAFAFA).copy(0.6f)
-        else Color(0xFF242424).copy(0.6f)
-    // 容器与小控件同一套填充
-    val containerStyle = rememberGlassStyle(tone = TokenTone)
-    // 滑块的折射带收窄：默认的 10dp/42dp 是按大面板定的，对 48dp 高的滑块太猛，
-    // 边缘会把背景推出亮斑。这里只留一点点，够看出"玻璃"就行。
-    val sliderStyle = rememberGlassStyle(
-        tone = TokenTone,
-        lens = LiquidLens(3.dp, 6.dp),
-    )
-    // 滑块的染色：只把底下那点玻璃压深一点，不做实色块。
-    // （课程表也是这么做的——选中项看着是「玻璃里深了一档」，不是贴了一块灰胶。）
-    val sliderTint = if (isLightTheme) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.10f)
-    val blurPx = rememberGlassBlurPx(GlassSize.Chrome)
+        else Color(0xFF0A0A0A).copy(0.34f)
+    // 边缘细亮描边（原版 EdgeLight.Subtle 的等效物）
+    val edgeStrokeColor =
+        if (isLightTheme) Color.White.copy(alpha = 0.5f)
+        else Color.White.copy(alpha = 0.14f)
+
+    val tabsBackdrop = rememberLayerBackdrop()
+    val glassBackdrop = remember(backdrop) { GlassBackdropAsKyant(backdrop) }
 
     // 必须给容器显式高度：手势层用 fillMaxSize()，不显式限高会被它撑成
-    // 父级全高，CenterStart 对齐下可见胶囊就跑到屏幕正中（v2.5.13 的 bug）。
+    // 父级全高，CenterStart 对齐下可见胶囊就跑到屏幕正中。
     BoxWithConstraints(
         modifier.height(containerHeight),
         contentAlignment = Alignment.CenterStart,
@@ -214,17 +215,15 @@ fun IosLiquidBottomTabs(
         val ltrSign = if (isLtr) 1f else -1f
         val animationScope = rememberCoroutineScope()
         val haptic = LocalHapticFeedback.current
+        // 是否由拖拽驱动当前这一轮动画。普通字段而非 State：只在 draw 期读，
+        // 用来把最贵的 chromaticAberration 限制在拖动时（点击切换不付这笔采样）。
+        val dragDriven = remember { DragFlag() }
         // 不能用 selectedTabIndex lambda 做 remember key：每次重组都是新实例，
         // currentIndex 会被冲掉导致点 tab 无效
         var currentIndex by remember { mutableIntStateOf(selectedTabIndex()) }
         // 由本控件发起、等待宿主确认的目标页；-1 表示没有在途的选择。
-        //
-        // 为什么需要它：宿主是 HorizontalPager，翻页途中 currentPage 会**依次经过
-        // 中间的页**——从首页滑到「我的」会先经过「工具箱」。这些中间值一旦回灌
-        // 进来，底栏就会把 currentIndex 改成中间页，再反过来通知宿主切到中间页，
-        // 于是页面被拽回中间（v2.5.15 修的 bug：只在滑到最左/最右时出现，因为
-        // 相邻两页之间不存在会被经过的中间页）。
-        // 发起选择后只认目标本身，抵达后才解除锁定。
+        // 宿主是 HorizontalPager，翻页途中 currentPage 会依次经过中间的页，
+        // 这些中间值回灌进来会把页面拽回中途，所以发起选择后只认目标本身。
         var pendingTarget by remember { mutableIntStateOf(-1) }
         val dampedDragAnimation = remember(animationScope) {
             DampedDragAnimation(
@@ -233,15 +232,17 @@ fun IosLiquidBottomTabs(
                 valueRange = 0f..maxIndex,
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                pressedScale = 78f / 56f,
+                // 原版是 78/56（1.39），那是按通栏胶囊的格宽定的。我们这条只有屏宽
+                // 63%，格子更窄，1.39 会让滑块从胶囊两端鼓出一大块悬空的灰玻璃。
+                // 1.2 刚好在胶囊圆角上鼓一点，「液滴被按下去」的感觉还在。
+                pressedScale = 67f / 56f,
                 onDragStarted = {},
                 onDragStopped = {},
                 onDrag = { _, _ -> },
             )
         }
         val latestSelectedTabIndex by rememberUpdatedState(selectedTabIndex)
-        // 保险丝：万一宿主因为被打断等原因始终没抵达目标，超时后自动解锁，
-        // 避免 pendingTarget 永久屏蔽宿主的外部选中。
+        // 保险丝：宿主始终没抵达目标时超时解锁，避免永久屏蔽外部选中。
         LaunchedEffect(pendingTarget) {
             if (pendingTarget < 0) return@LaunchedEffect
             delay(1200)
@@ -250,31 +251,23 @@ fun IosLiquidBottomTabs(
         LaunchedEffect(dampedDragAnimation) {
             snapshotFlow { latestSelectedTabIndex() }
                 .collectLatest { index ->
-                    // 在途期间忽略宿主回灌的中间页，只等目标页抵达。
                     if (pendingTarget >= 0) {
                         if (index == pendingTarget) pendingTarget = -1
                         return@collectLatest
                     }
-                    if (index != currentIndex) {
-                        currentIndex = index
-                    }
+                    if (index != currentIndex) currentIndex = index
                 }
         }
         LaunchedEffect(dampedDragAnimation) {
             snapshotFlow { currentIndex }
                 .drop(1)
                 .collectLatest { index ->
+                    // 这里不要再调 onTabSelected：本控件发起的选择已在手势里通知过，
+                    // 宿主回传的只是回声，再回调一次会把页面拽回中途的某一页。
                     dampedDragAnimation.animateToValue(index.toFloat())
-                    // 这里不要再调 onTabSelected：本控件发起的选择已在手势里直接
-                    // 通知过宿主，宿主自己发起的变更回传过去只是无意义的回声，
-                    // 而且会和手势里那次并发翻页、把页面拽回中途的某一页。
                 }
         }
 
-        // 按压强度自己管：滑块的放大、描边、容器微微撑开、内容放大全读它，
-        // 不再依赖 DampedDragAnimation 的 pressProgress（那套在这条链路上没驱动起来）
-        val pressAnim = remember { Animatable(0f) }
-        // 滑块所在下标：只在跨过半格时变一次，避免拖动时每帧重组内容
         val interactiveHighlight = remember(animationScope) {
             InteractiveHighlight(
                 animationScope = animationScope,
@@ -288,47 +281,79 @@ fun IosLiquidBottomTabs(
             )
         }
 
-        // ---- ① 整条玻璃：只有玻璃，页签在最上面画（见 ③）----
-        // 整条胶囊不跟着放大：底栏只比胶囊宽一点点，放大后边缘会被自己的
-        // 绘制边界啃掉一块，左边露出一道暗角。按压反馈交给滑块自己撑开就够了。
-        Box(
+        // ---- ① 可见层：玻璃胶囊 + 一份普通颜色的页签 ----
+        Row(
             Modifier
                 .graphicsLayer { translationX = panelOffset }
-                .softGlass(
-                    backdrop = backdrop,
+                .drawBackdrop(
+                    backdrop = glassBackdrop,
                     shape = { ContinuousCapsule },
-                    style = containerStyle,
-                    fallback = containerColor,
-                    blur = blurPx,
+                    effects = {
+                        vibrancy()
+                        blur(8.dp.toPx())
+                        lens(24.dp.toPx(), 24.dp.toPx())
+                    },
+                    highlight = null,
+                    layerBlock = {
+                        val progress = dampedDragAnimation.pressProgress
+                        val scale = lerp(1f, 1f + 16.dp.toPx() / size.width, progress)
+                        scaleX = scale
+                        scaleY = scale
+                    },
+                    onDrawSurface = { drawRect(containerColor) },
                 )
+                .border(1.dp, edgeStrokeColor, ContinuousCapsule)
                 .then(interactiveHighlight.modifier)
                 .height(containerHeight)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
         )
 
-        // ---- ② 玻璃滑块：压在整条玻璃之上、页签之下 ----
-        // 缩放与底色必须放在同一个 graphicsLayer：scale 交给 softGlass 的 layerBlock 时，
-        // 只有玻璃被缩放、底色不缩，会裂成两块。
-        // 按压缩放 1.14：课程表是 1.39，但它那块是采样出来的玻璃，鼓出胶囊也还是玻璃；
-        // 我们是叠在胶囊上的第二块玻璃，1.39 会从两端甩出一块灰片。1.14 刚好顶到圆角，
-        // 放大感交给图标（1.28）。
-        val applySliderScale: GraphicsLayerScope.() -> Unit = remember {
-            {
-                val press = 1f + 0.14f * pressAnim.value
-                scaleX = press
-                scaleY = press
-                val velocity = dampedDragAnimation.velocity / 10f
-                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-            }
+        // ---- ② 捕获层（屏幕上看不见）：染色页签，只透过滑块玻璃显形 ----
+        CompositionLocalProvider(
+            LocalLiquidGlassTabScale provides {
+                // 1.15 而不是原版的 1.2：滑块只有 48dp 高，里面「图标 24 + 间距 3 + 文字 12」
+                // 放大到 1.2 倍就顶满边，文字下半截会漏到滑块外、露出可见层那份小字。
+                lerp(1f, 1.15f, dampedDragAnimation.pressProgress)
+            },
+        ) {
+            Row(
+                Modifier
+                    .clearAndSetSemantics {}
+                    .alpha(0f)
+                    .layerBackdrop(tabsBackdrop)
+                    .graphicsLayer { translationX = panelOffset }
+                    .drawBackdrop(
+                        backdrop = glassBackdrop,
+                        shape = { ContinuousCapsule },
+                        effects = {
+                            val progress = dampedDragAnimation.pressProgress
+                            vibrancy()
+                            blur(8.dp.toPx())
+                            lens(
+                                24.dp.toPx() * progress,
+                                24.dp.toPx() * progress,
+                            )
+                        },
+                        highlight = {
+                            val progress = dampedDragAnimation.pressProgress
+                            Highlight.Default.copy(alpha = progress)
+                        },
+                        onDrawSurface = { drawRect(containerColor) },
+                    )
+                    .then(interactiveHighlight.modifier)
+                    .height(highlightHeight)
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+                    .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
         }
-        val sliderSurface: DrawScope.() -> Unit = remember(sliderTint) {
-            {
-                val progress = pressAnim.value
-                drawRect(sliderTint, alpha = 1f - progress)
-                drawRect(Color.Black.copy(alpha = 0.03f * progress))
-            }
-        }
+
+        // ---- ③ 玻璃滑块：采样「页面 + 捕获层」，带着选中项一起折射 ----
         Box(
             Modifier
                 .padding(horizontal = 4.dp)
@@ -336,50 +361,66 @@ fun IosLiquidBottomTabs(
                     translationX =
                         if (isLtr) dampedDragAnimation.value * tabWidth + panelOffset
                         else size.width - (dampedDragAnimation.value + 1f) * tabWidth + panelOffset
-                    applySliderScale()
                 }
-                .then(interactiveHighlight.gestureModifier)
-                // 不垫实色：底色只靠玻璃 shader 的填充 + 下面这层浅染色，
-                // 滑块才像"玻璃里深了一档"，而不是贴了块灰胶。
-                // 不加 clip：缩放作用在这之外，裁剪会把放大后的边缘啃掉一块
-                .softGlass(
-                    backdrop = backdrop,
+                .drawBackdrop(
+                    backdrop = rememberCombinedBackdrop(glassBackdrop, tabsBackdrop),
                     shape = { ContinuousCapsule },
-                    style = sliderStyle,
-                    fallback = containerColor,
-                    blur = { 0f },
-                    surface = sliderSurface,
+                    effects = {
+                        val progress = dampedDragAnimation.pressProgress
+                        // 静止时完全不挂 lens：lens(0,0) 仍会走 AGSL 采样路径，
+                        // 每帧白付一次成本。点击切换也只留很小一档。
+                        if (progress > 0.01f) {
+                            // 折射带收到 5/9dp：滑块只有 48dp 高，原版 10/14 的边缘带
+                            // 会把贴近底边的文字整个拉出一条重影。
+                            lens(
+                                5.dp.toPx() * progress,
+                                9.dp.toPx() * progress,
+                                chromaticAberration = dragDriven.on,
+                            )
+                        }
+                    },
+                    highlight = {
+                        val progress = dampedDragAnimation.pressProgress
+                        if (progress > 0.01f) Highlight.Default.copy(alpha = progress) else null
+                    },
+                    shadow = {
+                        val progress = dampedDragAnimation.pressProgress
+                        if (progress > 0.01f) Shadow(alpha = progress) else null
+                    },
+                    innerShadow = {
+                        val progress = dampedDragAnimation.pressProgress
+                        if (progress > 0.01f) {
+                            InnerShadow(radius = 8.dp * progress, alpha = progress)
+                        } else null
+                    },
+                    layerBlock = {
+                        // 横向只鼓四成：原版是等比放大，滑块会从短胶囊两端甩出一块
+                        // 悬空的玻璃。压扁成「竖向鼓得多、横向鼓得少」，反而更像被
+                        // 手指按下去的液滴。
+                        scaleX = 1f + (dampedDragAnimation.scaleX - 1f) * 0.4f
+                        scaleY = dampedDragAnimation.scaleY
+                        val velocity = dampedDragAnimation.velocity / 10f
+                        scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                        scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                    },
+                    onDrawSurface = {
+                        val progress = dampedDragAnimation.pressProgress
+                        // 深色下选中块比胶囊再压深一档。同样不能太实：
+                        // 0.34 会把滑块里的模糊糊成一块死黑，0.18 刚好压出层次。
+                        drawRect(
+                            if (isLightTheme) Color.Black.copy(0.1f)
+                            else Color.Black.copy(0.14f),
+                            alpha = 1f - progress,
+                        )
+                        drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                    },
                 )
-                .sliderBorder(
-                    width = 1.2.dp,
-                    color = if (isLightTheme) Color.White else Color.Gray,
-                    progress = { pressAnim.value },
-                )
+                .then(interactiveHighlight.gestureModifier)
                 .height(selectorHeight)
                 .fillMaxWidth(1f / tabsCount),
         )
 
-        // ---- ③ 全部页签：位置固定，压在两层玻璃之上 ----
-        // 图标不进滑块：滑块只是从图标底下滑过去，谁被它盖住谁就在按压时放大。
-        // 这样图标永远只有一份（不会重影），换页途中也不会半路换成另一个图标。
-        CompositionLocalProvider(
-            LocalIosBottomTabScale provides { i ->
-                val distance = abs(dampedDragAnimation.value - i).fastCoerceIn(0f, 2f)
-                lerp(1f, 1.28f, pressAnim.value * (1f - distance * 1.6f).fastCoerceIn(0f, 1f))
-            },
-        ) {
-            Row(
-                Modifier
-                    .graphicsLayer { translationX = panelOffset }
-                    .height(containerHeight)
-                    .fillMaxWidth()
-                    .padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                content = content,
-            )
-        }
-
-        // ---- 统一手势层：按下 tab / 拖胶囊 / 松手选中 都在这里 ----
+        // ---- 统一手势层：按下 tab / 拖胶囊 / 松手选中 ----
         Box(
             Modifier
                 .fillMaxSize()
@@ -388,8 +429,6 @@ fun IosLiquidBottomTabs(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val downX = down.position.x
-                        // 新手势接管一切：解锁上一轮可能没等到确认的 pendingTarget，
-                        // 避免它永久屏蔽宿主的外部选中。
                         pendingTarget = -1
 
                         val capsuleCenterX = if (isLtr) {
@@ -399,16 +438,13 @@ fun IosLiquidBottomTabs(
                         }
                         val capsuleHalf = tabWidth * 0.55f
                         var dragging = abs(downX - capsuleCenterX) <= capsuleHalf
+                        dragDriven.on = dragging
                         var pressedTab = -1
-                        // 拖动目标自己记账，不读 dampedDragAnimation.targetValue：
-                        // 后者要等 animateTo 的协程真正启动后才会更新，快速拖动时
-                        // 读到的是上一帧的旧值，位移被吃掉一截，松手就吸附到了中间页。
+                        // 拖动目标自己记账，不读 targetValue：后者要等 animateTo 的
+                        // 协程真正启动后才更新，快速拖动时会吃掉一段位移。
                         var dragTarget = dampedDragAnimation.value
 
-                        // 按下：滑块撑开、内容放大、出现描边
-                        animationScope.launch { pressAnim.animateTo(1f, spring(1f, 900f)) }
                         if (dragging) {
-                            // 已经按在胶囊上，位置不用动
                             dampedDragAnimation.press()
                         } else {
                             pressedTab = if (isLtr) {
@@ -416,7 +452,7 @@ fun IosLiquidBottomTabs(
                             } else {
                                 floor((size.width - padPx - downX) / tabWidth).toInt()
                             }.fastCoerceIn(0, tabsCount - 1)
-                            // 按下 tab：胶囊飞过去，保持按压
+                            // 按下 tab：胶囊飞过去并保持按压
                             dampedDragAnimation.animateToValueKeepingPress(pressedTab.toFloat())
                         }
 
@@ -430,17 +466,15 @@ fun IosLiquidBottomTabs(
                                 } else {
                                     pressedTab.fastCoerceIn(0, tabsCount - 1)
                                 }
-                                // 锁定目标：宿主翻页途中经过的中间页一律不认，
-                                // 否则页面会被拽回中途（见 pendingTarget 注释）。
                                 // 只有宿主确实会变时才上锁 —— 目标就是宿主当前页的话
                                 // 它不会发出新值，锁就永远解不开了。
                                 if (target != latestSelectedTabIndex()) pendingTarget = target
+                                dragDriven.on = false
                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                 currentIndex = target
-                                animationScope.launch { pressAnim.animateTo(0f, spring(1f, 520f)) }
                                 dampedDragAnimation.animateToValue(target.toFloat())
                                 dampedDragAnimation.release()
-                                // 立即通知宿主切页，不等 snapshotFlow 下一拍，减少底栏与页面错帧
+                                // 立即通知宿主切页，不等 snapshotFlow 下一拍
                                 onTabSelected(target)
                                 animationScope.launch {
                                     offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
@@ -454,8 +488,7 @@ fun IosLiquidBottomTabs(
                             // 点 tab 后继续滑 → 接管为拖动
                             if (!dragging && abs(totalDx) > touchSlop) {
                                 dragging = true
-                                // 从「按下时飞向的那个 tab」接管，保证和手指实际位置对齐；
-                                // 直接按在胶囊上时则从胶囊当前视觉位置继续。
+                                dragDriven.on = true
                                 dragTarget =
                                     if (pressedTab >= 0) pressedTab.toFloat()
                                     else dampedDragAnimation.value
@@ -483,21 +516,30 @@ fun IosLiquidBottomTabs(
 }
 
 /**
- * 滑块描边：只能在绘制期读进度，静态 alpha 的 `Modifier.border` 没法跟着按压渐显。
+ * 一个只在绘制期读的布尔标记（不进快照系统，不触发重组）。
  */
-private fun Modifier.sliderBorder(
-    width: Dp,
-    color: Color,
-    progress: () -> Float,
-    shape: Shape = ContinuousCapsule,
-): Modifier = drawWithContent {
-    drawContent()
-    val alpha = 0.5f * progress()
-    if (alpha <= 0.001f) return@drawWithContent
-    val path = when (val outline = shape.createOutline(size, layoutDirection, this)) {
-        is Outline.Generic -> outline.path
-        is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
-        is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+private class DragFlag {
+    var on: Boolean = false
+}
+
+/**
+ * 把内置 SoftGlass 的采样层接到 Kyant backdrop 的接口上。
+ *
+ * 两者是同一个实现（SoftGlass 是 Kyant backdrop 的源码 fork），接口只差包名，
+ * 所以这里纯转发、不复制，底栏玻璃和页面里其他玻璃共用同一份全屏录制层。
+ */
+@Stable
+private class GlassBackdropAsKyant(private val source: GlassBackdrop) : Backdrop {
+    override val isCoordinatesDependent: Boolean
+        get() = source.isCoordinatesDependent
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    ) {
+        with(source) {
+            this@drawBackdrop.drawBackdrop(density, coordinates, layerBlock)
+        }
     }
-    drawPath(path, color = color, alpha = alpha, style = Stroke(width.toPx()))
 }
