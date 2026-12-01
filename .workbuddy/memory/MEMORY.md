@@ -25,7 +25,9 @@
 - 每块玻璃的 shader key 必须独占（库按 key 全进程共享 RuntimeShader，共用会串尺寸/圆角），用胶水层键池。
 - **Compose 实际版本是 1.11.1**（不是 BOM 名义上的 1.8.2），靠 `app/build.gradle.kts` 的 `constraints {}` 钉住，别删、别为此换 BOM。
 - **液态档底栏（3.4.26）**：`ui/glass/IosLiquidBottomBar.kt` 的 `IosLiquidBottomTabs`。**宽度按每格占屏 0.21 取**（`LinkGrabBottomBar` 的 `TAB_WIDTH_FRACTION`，3 格 = 屏宽 63%，居中悬浮），跟 nexioui `BottomBar` 同一个密度；不要改回 `fillMaxWidth()` 通栏——用户为此否掉过两版。选中感只来自滑块那块玻璃，**图标全程一个颜色**（不要改成变蓝/变实色）。结构 = 可见层（整条玻璃 + 全部页签）+ 玻璃滑块 + **复写层**（`LocalIosBottomTabSelectedOnly`，只画 `sliderIndex` 那一项，`translationX = (value - sliderIndex) * tabWidth`）。复写层很关键：图标得装在滑块里跟着走，不能只在原地变个色。
-- 滑块**不垫实色底**（3.4.26）：垫了就是一块灰胶，课程表是玻璃压深一档（`surface` 里 6% 黑 / 深色 10% 白）。不垫就重影，靠 `LocalIosBottomTabFade`（按 `|value - index|` 淡出可见层里被压住那一项）解决，比直接藏好——拖动经过中间项不硬闪。
+- 滑块**不垫实色底**（3.4.26）：垫了就是一块灰胶，课程表是玻璃压深一档（`surface` 里 6% 黑 / 深色 10% 白）。
+- **图标永远画在两层玻璃之上**（3.4.27 定，别再改回「图标装进滑块」）：顺序是 ① 整条玻璃（空 Box 只画玻璃）→ ② 滑块玻璃 → ③ 全部页签。滑块只是从图标底下滑过去，谁被它盖住谁在按压时放大（`LocalIosBottomTabScale` 现在收 `(Int) -> Float`，参数是页签下标）。早前把图标画进滑块里（复写层 `translationX = (value - index) * tabWidth`）有两个必然的 bug：换页途中图标身份会半路换掉；跟可见层那份叠成重影还得靠淡出来遮，而淡出公式写错（`1 - 距离`）会让隔一格之外的图标全透明——用户看到的现象就是「只有当前那一页的图标在，其他都不显示」。
+- 页签**不要 `clip(ContinuousCapsule)`**：按压缩放超出本格时会被自己的裁剪啃掉一块。
 - **别照搬课程表的「录制副本 + 滑块采样」**（3.4.25 试过、跑不通）：捕获层 `layerBackdrop` 录图标、滑块采样 combined(page, tabs) 再用折射 shader 输出 —— 玻璃 shader 会改写采样结果的 alpha，滑块永远半透明，把下面可见层那份图标透出来，和折射偏移过的那份错开成重影。只有用纯 lens shader（原样输出 alpha）才成立。
 - 滑块**按压缩放只能到 1.14**（3.4.26 定）：课程表是 1.39，但它是采样玻璃、鼓出胶囊还是玻璃；我们是叠在胶囊上的第二块玻璃，1.39 会从两端甩出一块多余的灰片。放大感交给里面那份图标（1.28 倍）。整条胶囊也不要按压缩放，会让左端露出暗角。
 - 滑块折射带收窄到 `LiquidLens(3.dp, 6.dp)`：默认 10/42 是给大面板定的，对 48dp 高的滑块太猛，边缘会推出亮斑。
