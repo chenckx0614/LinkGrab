@@ -44,6 +44,11 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.Community
+import com.haooz.nexioui.icon.extended.Favorites
+import com.haooz.nexioui.icon.extended.Notes
+import com.haooz.nexioui.icon.extended.Report
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalUriHandler
 import com.linkgrab.app.BuildConfig
+import com.linkgrab.app.ui.designsystem.SettingsAccent
+import com.linkgrab.app.ui.designsystem.SettingsEntryIcon
 import com.linkgrab.app.R
 import com.linkgrab.app.ui.glass.IOS26GlassDialog
 import com.linkgrab.app.ui.theme.IOS26Button
@@ -163,10 +170,11 @@ fun AboutScreen(
                                 uriHandler.openUri(FEEDBACK_ISSUE_URL)
                             }
                             .padding(horizontal = 4.dp, vertical = 13.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
+                        SettingsEntryIcon(SettingsAccent.Blue, NexioIcons.Community)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
                             Text(
                                 "前往GitHub反馈",
                                 fontSize = 17.sp,
@@ -196,14 +204,16 @@ fun AboutScreen(
                                 onNavigateToDonate()
                             }
                             .padding(horizontal = 4.dp, vertical = 13.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        SettingsEntryIcon(SettingsAccent.Red, NexioIcons.Favorites)
+                        Spacer(Modifier.width(12.dp))
                         Text(
                             "捐赠支持",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Medium,
                             color = iosLabel(),
+                            modifier = Modifier.weight(1f),
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -235,9 +245,10 @@ fun AboutScreen(
                                     showCrashLog = true
                                 }
                                 .padding(horizontal = 4.dp, vertical = 13.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            SettingsEntryIcon(SettingsAccent.Orange, NexioIcons.Report)
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     "上次运行出过错",
@@ -275,14 +286,16 @@ fun AboutScreen(
                                 onNavigateToUpdateLog()
                             }
                             .padding(horizontal = 4.dp, vertical = 13.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        SettingsEntryIcon(SettingsAccent.Indigo, NexioIcons.Notes)
+                        Spacer(Modifier.width(12.dp))
                         Text(
                             "更新日志",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Medium,
                             color = iosLabel(),
+                            modifier = Modifier.weight(1f),
                         )
                         Icon(
                             Icons.Default.ChevronRight,

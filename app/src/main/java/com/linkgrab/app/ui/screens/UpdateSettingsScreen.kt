@@ -25,6 +25,14 @@ import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.ArrowUpDown
+import com.haooz.nexioui.icon.extended.Alarm
+import com.haooz.nexioui.icon.extended.CloudFill
+import com.haooz.nexioui.icon.extended.Info
+import com.haooz.nexioui.icon.extended.Refresh
+import com.haooz.nexioui.icon.extended.Update
+import com.linkgrab.app.ui.designsystem.SettingsAccent
+import com.linkgrab.app.ui.designsystem.SettingsEntryIcon
+import com.linkgrab.app.ui.theme.LocalCourseTableStyle
 import com.linkgrab.app.BuildConfig
 import com.linkgrab.app.ui.glass.NexioMenu
 import com.linkgrab.app.ui.theme.IOS26Canvas
@@ -73,12 +81,14 @@ fun UpdateSettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     IOS26ListRow(
                         "当前版本",
                         "v${BuildConfig.VERSION_NAME}",
+                        leading = { SettingsEntryIcon(SettingsAccent.Gray, NexioIcons.Info) },
                     )
                     IOS26Divider(Modifier.padding(vertical = 4.dp))
                     IOS26ListRow(
                         "检查更新",
                         "查看是否有可用的新版本",
                         onClick = { if (!checkingUpdate) viewModel.checkForUpdate() },
+                        leading = { SettingsEntryIcon(SettingsAccent.Green, NexioIcons.Update) },
                     ) {
                         if (checkingUpdate) {
                             Text(
@@ -101,13 +111,21 @@ fun UpdateSettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                         is UpdateResult.UpToDate -> Text(
                             "当前已是最新版本 v${result.currentVersion}",
                             color = IOSGreen,
-                            modifier = Modifier.padding(top = 10.dp),
+                            modifier = Modifier.padding(
+                                start = if (LocalCourseTableStyle.current) 16.dp else 0.dp,
+                                bottom = if (LocalCourseTableStyle.current) 14.dp else 0.dp,
+                                top = 10.dp,
+                            ),
                             fontSize = 14.sp,
                         )
                         is UpdateResult.CheckFailed -> Text(
                             "检查失败：${result.error}",
                             color = iosError(),
-                            modifier = Modifier.padding(top = 10.dp),
+                            modifier = Modifier.padding(
+                                start = if (LocalCourseTableStyle.current) 16.dp else 0.dp,
+                                bottom = if (LocalCourseTableStyle.current) 14.dp else 0.dp,
+                                top = 10.dp,
+                            ),
                             fontSize = 14.sp,
                         )
                         is UpdateResult.UpdateAvailable -> Text(
@@ -126,8 +144,8 @@ fun UpdateSettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     "更多设置",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
-                    color = iosSecondaryLabel(),
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                    color = if (LocalCourseTableStyle.current) androidx.compose.ui.graphics.Color(0xFF8F9CAE) else iosSecondaryLabel(),
+                    modifier = Modifier.padding(start = if (LocalCourseTableStyle.current) 12.dp else 4.dp, top = 4.dp),
                 )
             }
 
@@ -140,6 +158,7 @@ fun UpdateSettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     IOS26ListRow(
                         "自动检查更新",
                         "启动时自动检查是否有新版本",
+                        leading = { SettingsEntryIcon(SettingsAccent.Blue, NexioIcons.Refresh) },
                     ) {
                         IOS26Switch(checked = autoCheck, onCheckedChange = { viewModel.setAutoCheckUpdate(it) })
                     }
@@ -147,6 +166,7 @@ fun UpdateSettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     IOS26ListRow(
                         "更新提醒",
                         "自动检查发现新版本时弹出提醒",
+                        leading = { SettingsEntryIcon(SettingsAccent.Red, NexioIcons.Alarm) },
                     ) {
                         IOS26Switch(checked = reminder, onCheckedChange = { viewModel.setUpdateReminder(it) })
                     }
@@ -183,6 +203,7 @@ fun UpdateSettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
                                 sourceExpanded = !sourceExpanded
                             },
+                            leading = { SettingsEntryIcon(SettingsAccent.Cyan, NexioIcons.CloudFill) },
                         ) {
                             Text(
                                 if (downloadSource == "github") "GitHub" else "Gitee",

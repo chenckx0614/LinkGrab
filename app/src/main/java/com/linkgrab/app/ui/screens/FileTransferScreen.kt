@@ -7,6 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.Forward
+import com.linkgrab.app.ui.designsystem.SettingsAccent
 import com.linkgrab.app.ui.theme.IOS26Canvas
 import com.linkgrab.app.ui.theme.IOS26Divider
 import com.linkgrab.app.ui.theme.IOS26PageHeader
@@ -79,12 +82,14 @@ fun FileTransferScreen(
                 )
             }
             item {
-                IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
+                IOS26Panel(Modifier.fillMaxWidth()) {
                     FileTransferServices.forEachIndexed { index, service ->
                         ToolRow(
                             title = service.name,
                             subtitle = service.subtitle,
                             onClick = { onOpenUrl(service.url) },
+                            accent = SettingsAccent.Blue,
+                            icon = NexioIcons.Forward,
                         )
                         if (index != FileTransferServices.lastIndex) {
                             IOS26Divider(Modifier.padding(vertical = 4.dp))
