@@ -1,7 +1,6 @@
 package com.linkgrab.app.ui.glass
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
@@ -14,6 +13,9 @@ import com.haooz.nexioui.bottombar.BottomBarItem
 import com.haooz.softglass.GlassMaterialLevel
 import com.haooz.softglass.LocalGlassMaterialLevel
 import com.haooz.softglass.backdrop.GlassBackdrop
+
+/** 单个页签占屏宽的比例，与 nexioui [BottomBar] 的 `tabWidthFraction` 保持一致。 */
+private const val TAB_WIDTH_FRACTION = 0.21f
 
 private val tabs = listOf(
     BottomBarItem(Icons.Default.Home, "首页"),
@@ -44,10 +46,9 @@ fun LinkGrabBottomBar(
             onTabSelected = onTabSelected,
             backdrop = backdrop,
             tabsCount = tabs.size,
-            // 旧版是通栏胶囊，边距在这里给；nexioui 那套自己居中，不用管
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+            // 悬浮胶囊按「每格占屏 0.21」取宽（与 nexioui BottomBar 同一个密度），
+            // 不铺满：3 格 = 屏宽 63%，居中悬浮。通栏那种长度看着不像 iOS 的底栏。
+            modifier = modifier.fillMaxWidth(TAB_WIDTH_FRACTION * tabs.size),
         ) {
             IosLiquidBottomTab(Icons.Default.Home, "首页", index = 0)
             IosLiquidBottomTab(Icons.Default.Person, "我的", index = 1)
