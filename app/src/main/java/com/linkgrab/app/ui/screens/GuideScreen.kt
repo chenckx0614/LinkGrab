@@ -180,26 +180,32 @@ private const val FLIP_DIP_RATIO = 0.25f
 /** 材质页压在历史页上时，历史页的模糊（dp）。 */
 private const val FLIP2_BACKDROP_BLUR_DP = 7f
 
-/** 材质页四张卡依次翻入的总时长（毫秒）。 */
-private const val MATERIAL_ENTER_MILLIS = 1400
+/**
+ * 四张材质卡的翻入直接绑在整页翻面的进度上。
+ *
+ * 起点 0.42 是有讲究的：翻面过 0.5 才换手露出这一页，起点比它早就会被「藏」在半路，
+ * 换手时前两张已经转完了。所以让第一张从 0.42 起、每张错开 0.11、各占 0.25，
+ * 第四张正好在翻面落定（1.0）那一刻转正。
+ */
+private const val MATERIAL_CARD_DELAY = 0.42f
 
-/** 单张材质卡的翻入时长（占 [MATERIAL_ENTER_MILLIS] 的比例）。 */
-private const val MATERIAL_CARD_SPAN = 0.42f
+/** 单张材质卡翻入占翻面进度的比例。 */
+private const val MATERIAL_CARD_SPAN = 0.25f
 
 /** 相邻两张材质卡的错峰。 */
-private const val MATERIAL_CARD_STAGGER = 0.10f
+private const val MATERIAL_CARD_STAGGER = 0.11f
 
-/** 第一张材质卡的起始延迟：整页翻面还在铺开时它就已经开始翻了。 */
-private const val MATERIAL_CARD_DELAY = 0.18f
+/** 材质卡宽高比（裁出来的底栏胶囊 696×140），盒子按它定高，图正好铺满。 */
+private const val MATERIAL_CARD_ASPECT = 696f / 140f
 
-/** 材质卡宽高比（原图 1080×200），两面共用，翻到 90° 交接时才严丝合缝。 */
-private const val MATERIAL_CARD_ASPECT = 5.4f
+/**
+ * 材质卡的透视相机距离（dp）。卡是 4.97:1 的宽条，相机太近（110dp）右边会被压成尖梯形，
+ * 拉远到 200dp 压缩更均匀，还能看出是在转。
+ */
+private const val MATERIAL_CARD_CAMERA_DP = 200f
 
-/** 材质卡的透视相机距离（dp）：太小会甩出画面，太大就退化成平面缩放。 */
-private const val MATERIAL_CARD_CAMERA_DP = 110f
-
-/** 材质卡翻入时的起始侧摆角度（度），绕左边为轴。 */
-private const val MATERIAL_CARD_SWING = 78f
+/** 材质卡翻入时的起始侧摆角度（度），绕左边为轴。给太大会从一条线展开，65° 起步还能看见内容。 */
+private const val MATERIAL_CARD_SWING = 65f
 
 /** 内容淡入在形变 40% 处结束。 */
 private const val CONTENT_FADE_END = 0.4f
@@ -701,6 +707,7 @@ fun GuideScreen(
                     MaterialPage(
                         selected = materialChoice,
                         enabled = flip2Settled && !finishing,
+                        flip = { flip2P.value },
                         onSelect = { level ->
                             if (level != materialChoice) {
                                 materialChoice = level
@@ -1095,30 +1102,26 @@ private fun materialPreviewRes(level: GlassMaterialLevel): Int = when (level) {
 /**
  * 第 3 页：选材质。四张实拍竖排，每张底下写着它是哪一档，点哪张就换哪一档。
  *
- * 四张卡依次绕 Y 轴从侧面转正（错峰）：整页还在翻面的时候第一张就已经开始转，
- * 落定后剩下的接着立起来。所以读起来是「卡片翻过来、上面的材质一块块立起来」，
- * 而不是一页纸整体滑上来。
+ * 四张卡的转正进度直接取整页翻面的进度 [flip]，所以是「页面翻过来的同时，里面的卡
+ * 一张张立起来」，翻面落定最后一张刚到正，中间没有排队等待的空档。
  */
 @Composable
 private fun MaterialPage(
     selected: GlassMaterialLevel,
     enabled: Boolean,
+    flip: () -> Float,
     onSelect: (GlassMaterialLevel) -> Unit,
     onNext: () -> Unit,
 ) {
-    val contentP = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        // 线性推进，每张卡自己按起点取窗口：错峰只挪起点，不改各自的缓动
-        contentP.animateTo(1f, tween(MATERIAL_ENTER_MILLIS, easing = LinearEasing))
-    }
+    val p = flip()
 
     /** 第 [index] 张卡的翻入进度。 */
     fun card(index: Int): Float {
         val startP = MATERIAL_CARD_DELAY + index * MATERIAL_CARD_STAGGER
-        return ((contentP.value - startP) / MATERIAL_CARD_SPAN).coerceIn(0f, 1f)
+        return ((p - startP) / MATERIAL_CARD_SPAN).coerceIn(0f, 1f)
     }
 
-    val titleP = (contentP.value / 0.3f).coerceIn(0f, 1f)
+    val titleP = ((p - 0.46f) / 0.18f).coerceIn(0f, 1f)
 
     Column(
         Modifier
@@ -1153,7 +1156,7 @@ private fun MaterialPage(
 
         Column(
             Modifier
-                .padding(horizontal = 40.dp)
+                .padding(horizontal = 56.dp)
                 .padding(top = 22.dp)
                 .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1174,7 +1177,7 @@ private fun MaterialPage(
 
         PageFooter(
             lastPage = true,
-            enabled = enabled && contentP.value > 0.92f,
+            enabled = enabled && p > 0.92f,
             onClick = onNext,
         )
     }
@@ -1183,8 +1186,8 @@ private fun MaterialPage(
 /**
  * 一张材质实拍 + 底下的小字名字。
  *
- * 截图自己裁圆角直接铺在渐变上，外面不再套白卡——截图本身就带背景，
- * 再包一层就是「图里套图」，看着脏。
+ * 截图已经裁到胶囊本身（696×140），再按 50% 圆角裁一次，四角那点残留背景直接被切掉，
+ * 于是页面上只剩一条胶囊，没有矩形底框。
  *
  * 翻入 = 以**左边为轴**从 -78° 转正：一开始就看得见，边扫边正，像一扇门推开，
  * 不做缩放也不做淡入。四张依次错峰，读起来是一张张立起来。
@@ -1200,7 +1203,8 @@ private fun MaterialCard(
 ) {
     val isSelected = level == selected
     val density = LocalDensity.current
-    val shape = RoundedCornerShape(12.dp)
+    // 50% 圆角 = 胶囊：和截图里底栏的轮廓完全重合，四角背景就没了
+    val shape = RoundedCornerShape(percent = 50)
     val e = FastOutSlowInEasing.transform(enter)
 
     Column(
@@ -1236,7 +1240,7 @@ private fun MaterialCard(
             Image(
                 painter = painterResource(materialPreviewRes(level)),
                 contentDescription = null,
-                contentScale = ContentScale.FillWidth,
+                contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize(),
             )
         }
