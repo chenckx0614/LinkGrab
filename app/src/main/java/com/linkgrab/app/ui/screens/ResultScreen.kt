@@ -58,10 +58,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.border
+import com.linkgrab.app.ui.theme.IOS26PageHeader
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -267,7 +268,7 @@ fun ResultScreen(
     // 形成循环引用，解析完成进入页面时直接崩溃。这里单独建一层，只记录
     // 内容区（Scaffold 的 content slot 不含 bottomBar），因此不会自引用。
     val contentBackdrop = rememberLayerBackdrop()
-    val gridState = rememberLazyGridState()
+    val gridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
     val videoScrollState = rememberScrollState()
     val scrollThreshold = pageHeaderScrollThresholdPx()
     val headerScrolled by remember(scrollThreshold) {
@@ -518,7 +519,7 @@ fun ResultScreen(
 @Composable
 private fun ImageResultBody(
     result: MediaResult,
-    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    gridState: androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState,
     heavyContentReady: Boolean,
     selectionMode: Boolean,
     selectedImages: Set<Int>,
@@ -530,31 +531,50 @@ private fun ImageResultBody(
 ) {
     val context = LocalContext.current
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(top = topInset + pageHeaderHeight())
-            .padding(horizontal = 20.dp),
+    // 每张图的真实宽高比（加载成功后回填）。加载前按 3:4 竖图占位 —— 网格是
+    // 瀑布流而不是等高方块：1:1 会把竖版笔记裁掉四分之一，图还是原样更好看。
+    val aspectByUrl = remember { androidx.compose.runtime.mutableStateMapOf<String, Float>() }
+    // 页头 + 信息卡也是列表的一行（整宽），跟着一起滚 —— 放在列表外面的话
+    // 大标题固定在原地，会被浮上来的吸顶小标题叠住。
+    LazyVerticalStaggeredGrid(
+        state = gridState,
+        columns = StaggeredGridCells.Fixed(2),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = topInset + pageHeaderHeight(),
+            bottom = bottomPadding + 16.dp,
+        ),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalItemSpacing = 10.dp,
+        modifier = Modifier.fillMaxSize(),
     ) {
-        ResultMetaCard(result = result)
-        Spacer(modifier = Modifier.height(14.dp))
-        LazyVerticalGrid(
-            state = gridState,
-            columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(bottom = bottomPadding + 16.dp, top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .weight(1f),
+        item(
+            key = "resultHeader",
+            span = androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan.FullLine,
         ) {
-            itemsIndexed(result.images, key = { _, imageUrl -> imageUrl }) { index, imageUrl ->
+            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                IOS26PageHeader("解析结果", topPadding = 0.dp)
+                ResultMetaCard(result = result)
+            }
+        }
+        result.images.forEachIndexed { index, imageUrl ->
+            item(
+                key = imageUrl,
+                // 只有一张图时铺满整行：半宽显示长图太小，也没必要留空半列
+                span = if (result.images.size == 1) {
+                    androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan.FullLine
+                } else {
+                    androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan.SingleLane
+                },
+            ) {
                 val isLive = result.isLivePhoto(index)
                 // 记录缩略图在窗口里的边界，供预览页做「从缩略图展开」转场
                 var itemBounds by remember { mutableStateOf(Rect.Zero) }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(1f)
+                        .aspectRatio(aspectByUrl[imageUrl] ?: (3f / 4f))
                         .clip(IOSCornerSmall)
                         .background(iosTertiaryBackground())
                         .onGloballyPositioned { itemBounds = it.boundsInRoot() }
@@ -565,9 +585,16 @@ private fun ImageResultBody(
                             // 缩略图只需格子那么大：不设解码尺寸会按原图（常见 1080x1920+）
                             // 解码，二三十张一起就是几百 MB 内存，低端机直接 OOM
                             model = ImageRequest.Builder(context).data(imageUrl)
-                                .size(480, 480).crossfade(true).build(),
+                                .size(720, 720).crossfade(true).build(),
                             contentDescription = "图片 ${index + 1}",
                             contentScale = ContentScale.Crop,
+                            onSuccess = { state ->
+                                val s = state.painter.intrinsicSize
+                                if (s.width > 1f && s.height > 1f) {
+                                    // 极端长图/长横幅收一收，格子里不至于抽出细条
+                                    aspectByUrl[imageUrl] = (s.width / s.height).coerceIn(0.62f, 1.6f)
+                                }
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -602,12 +629,14 @@ private fun ImageResultBody(
                             }
                             SmallRoundButton(
                                 onClick = { onDownloadImage(index, imageUrl) },
-                                bg = iosGroupedBackground().copy(alpha = 0.85f),
+                                // 盖在照片上：深色半透明 + 白图标，浅色图和深色图上
+                                // 都读得清（原来白底 + 深图标，遇到白背景就糊成一片）
+                                bg = Color.Black.copy(alpha = 0.42f),
                                 content = {
                                     Icon(
                                         Icons.Default.Download,
                                         contentDescription = "下载",
-                                        tint = iosLabel(),
+                                        tint = Color.White,
                                         modifier = Modifier.size(IOS26IconSize.Inline),
                                     )
                                 },
@@ -640,6 +669,7 @@ private fun VideoResultBody(
             .padding(horizontal = 20.dp)
             .verticalScroll(scrollState),
     ) {
+        IOS26PageHeader("解析结果", topPadding = 0.dp)
         ResultMetaCard(result = result)
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -999,15 +1029,31 @@ private fun PlayerControlButton(
 private fun ResultMetaCard(result: MediaResult) {
     IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IOS26IconCapsule(
-                icon = when (result.type) {
-                    MediaType.IMAGE -> NexioIcons.Photos
-                    MediaType.VIDEO -> NexioIcons.Play
-                    MediaType.UNKNOWN -> NexioIcons.Info
-                },
-                tint = iosBlue(),
-                size = 56.dp,
-            )
+            val thumb = result.coverUrl ?: result.images.firstOrNull()
+            if (thumb != null) {
+                // 有封面就放封面缩略图：一张蓝色的「图片」占位图标看不出解析到了什么，
+                // 缩略图和下面的九宫格对应起来，一眼就知道这是哪篇笔记。
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).data(thumb)
+                        .size(168, 168).crossfade(true).build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(ContinuousRoundedRectangle(14.dp))
+                        .background(iosTertiaryBackground()),
+                )
+            } else {
+                IOS26IconCapsule(
+                    icon = when (result.type) {
+                        MediaType.IMAGE -> NexioIcons.Photos
+                        MediaType.VIDEO -> NexioIcons.Play
+                        MediaType.UNKNOWN -> NexioIcons.Info
+                    },
+                    tint = iosBlue(),
+                    size = 56.dp,
+                )
+            }
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1342,6 +1388,21 @@ private fun ImagePreviewOverlay(
     // 后注册的 BackHandler 优先：预览期间系统返回走带转场的 close()
     BackHandler { close() }
 
+    // 预览是深色满屏，系统栏图标必须翻成浅色，否则状态栏的时间/信号在
+    // 近黑底上几乎看不见。关闭时按当前主题还原。
+    val darkTheme = com.linkgrab.app.ui.theme.isInDarkTheme()
+    val rootView = LocalView.current
+    DisposableEffect(Unit) {
+        val window = (rootView.context as? android.app.Activity)?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, rootView) }
+        controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightNavigationBars = false
+        onDispose {
+            controller?.isAppearanceLightStatusBars = !darkTheme
+            controller?.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
+
     val p = progress.value
     val pagerReady = p >= 1f || fadeDismiss
     // 全屏 Fit 矩形：按图片比例在屏幕内居中；比例未知时先按整屏算
@@ -1367,10 +1428,13 @@ private fun ImagePreviewOverlay(
             .onSizeChanged { screenSize = it }
             .onGloballyPositioned { overlayOrigin = it.positionInRoot() }
             // 半透明着色而非纯黑：背后页面已做实时 blur，透出毛玻璃质感；
-            // 转场展开时随 p 同步加深
-            .drawBehind {
-                drawRect(Color(0xFF1A1A18).copy(alpha = p.coerceIn(0f, 1f)))
-            },
+            // 转场展开时随 p 同步加深。展开完成后这份遮罩交给录制层去画
+            // （见下面 pagerReady 分支）—— 玻璃采样区必须是实心像素，
+            // 遮罩画在录制层外面的话底栏/返回钮的玻璃会采到全透明，整块消失。
+            .then(
+                if (pagerReady) Modifier
+                else Modifier.drawBehind { drawRect(Color(0xFF1A1A18).copy(alpha = p.coerceIn(0f, 1f))) },
+            ),
     ) {
         // ---- hero 转场层：动画期间承载当前图，展开完成后交给 Pager ----
         if (!pagerReady && targetRect != Rect.Zero) {
@@ -1408,6 +1472,13 @@ private fun ImagePreviewOverlay(
                     .graphicsLayer { if (fadeDismiss) alpha = p }
                     .then(if (controlsVisible) Modifier.layerBackdrop(previewBackdrop) else Modifier),
             ) {
+                // 遮罩画在录制层**里面**：底栏和返回钮的玻璃要从这里采样，
+                // 采样区是透明的话整块玻璃会画不出来。
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .drawBehind { drawRect(Color(0xFF1A1A18).copy(alpha = p.coerceIn(0f, 1f))) },
+                )
                 // 翻页：HorizontalPager，左右滑动切换（之前只能点箭头）
                 androidx.compose.foundation.pager.HorizontalPager(
                     state = pagerState,
@@ -1479,6 +1550,9 @@ private fun ImagePreviewOverlay(
                         contentDescription = "返回",
                         // 预览是深色底，箭头固定在白
                         iconTint = Color.White.copy(alpha = 0.92f),
+                        // 默认填充是浅色玻璃，落到近黑底上会渲成一块脏灰圆盘；
+                        // 换成和底部操作栏同一套深色填充
+                        fill = com.linkgrab.app.ui.glass.LinkGrabGlass.DarkFill,
                     )
                     Column(
                         modifier = Modifier.weight(1f).padding(horizontal = 14.dp),
@@ -1498,7 +1572,7 @@ private fun ImagePreviewOverlay(
                 if (images.size > 1) {
                     if (images.size <= 6) {
                         Row(
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp),
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 106.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             images.indices.forEach { i ->
@@ -1515,7 +1589,7 @@ private fun ImagePreviewOverlay(
                             text = "${pagerState.currentPage + 1}",
                             color = Color.White.copy(alpha = 0.8f),
                             fontSize = 14.sp,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp),
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 106.dp),
                         )
                     }
                 }
@@ -1538,6 +1612,16 @@ private fun ImagePreviewOverlay(
                             style = barStyle,
                             fallback = Color(0xE6141414),
                             blur = barBlurPx,
+                            // 采样区偶尔会落到透明处（图片没铺满、遮罩又被拆掉），
+                            // 玻璃 shader 这时输出全透明，整条胶囊连影子都没有。
+                            // 压一层半透明深色兜底，任何底图上都看得见这块操作栏。
+                            surface = { drawRect(Color.Black.copy(alpha = 0.30f)) },
+                        )
+                        // 半像素亮边：深色胶囊在深色照片上靠它立住轮廓
+                        .border(
+                            0.5.dp,
+                            Color.White.copy(alpha = 0.16f),
+                            ContinuousRoundedRectangle(26.dp),
                         )
                         .padding(horizontal = 6.dp, vertical = 5.dp),
                 ) {
@@ -1550,7 +1634,11 @@ private fun ImagePreviewOverlay(
                             )
                             PreviewAction(label = "保存实况", onClick = { onDownloadLive(pagerState.currentPage) })
                         }
-                        PreviewAction(label = "保存图片", onClick = { onDownload(pagerState.currentPage) })
+                        PreviewAction(
+                            label = "保存图片",
+                            icon = Icons.Default.Download,
+                            onClick = { onDownload(pagerState.currentPage) },
+                        )
                     }
                 }
             }
@@ -1577,6 +1665,7 @@ private fun Modifier.morphRect(rect: Rect): Modifier = this.then(
 private fun PreviewAction(
     label: String,
     active: Boolean = false,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onClick: () -> Unit,
 ) {
     val view = LocalView.current
@@ -1632,7 +1721,20 @@ private fun PreviewAction(
             .padding(horizontal = 13.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            icon?.let {
+                Icon(
+                    it,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }
 

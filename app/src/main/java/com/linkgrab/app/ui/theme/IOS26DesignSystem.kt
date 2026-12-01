@@ -673,11 +673,13 @@ fun IOS26LargeTitle(title: String, subtitle: String? = null) {
 
 @Composable
 fun IOS26PageHeader(title: String, subtitle: String? = null, topPadding: androidx.compose.ui.unit.Dp = 16.dp) {
-    // 柔光档照课程表：只有一行大标题、与卡片左边线对齐，标题下不带描述句
+    // 柔光档照课程表：只有一行大标题、与卡片左边线对齐，标题下不带描述句。
+    // 调用方都在 PageHorizontal 内边距的容器里（IOS26StickyPage / 结果页），
+    // 这里再补 16dp 会让标题比卡片多缩进一格，所以对齐态不再加左边距。
     val courseTable = LocalCourseTableStyle.current
     Column(
         Modifier.padding(
-            start = if (courseTable) 16.dp else 12.dp,
+            start = if (courseTable) 0.dp else 12.dp,
             top = topPadding,
             bottom = if (courseTable) 4.dp else 8.dp,
         ),
