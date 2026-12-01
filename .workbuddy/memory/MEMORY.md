@@ -24,9 +24,10 @@
 - 四档材质 `GlassMaterialLevel`（SOFT 柔光 / LIQUID 液态 / FROSTED 清透磨砂 / NONE 无材质），设置键 `material` 0~3；材质档位必须进 `remember` key。
 - 每块玻璃的 shader key 必须独占（库按 key 全进程共享 RuntimeShader，共用会串尺寸/圆角），用胶水层键池。
 - **Compose 实际版本是 1.11.1**（不是 BOM 名义上的 1.8.2），靠 `app/build.gradle.kts` 的 `constraints {}` 钉住，别删、别为此换 BOM。
-- **液态档底栏（3.4.25）**：`ui/glass/IosLiquidBottomBar.kt` 的 `IosLiquidBottomTabs`。选中感只来自滑块那块玻璃，**图标全程一个颜色**（不要改成变蓝/变实色）。结构 = 可见层（整条玻璃 + 全部页签）+ 玻璃滑块（垫一层实色底）+ **复写层**（`LocalIosBottomTabSelectedOnly`，只画 `sliderIndex` 那一项，`translationX = (value - sliderIndex) * tabWidth`）。复写层很关键：图标得装在滑块里跟着走，不能只在原地变个色。
+- **液态档底栏（3.4.26）**：`ui/glass/IosLiquidBottomBar.kt` 的 `IosLiquidBottomTabs`。**宽度按每格占屏 0.21 取**（`LinkGrabBottomBar` 的 `TAB_WIDTH_FRACTION`，3 格 = 屏宽 63%，居中悬浮），跟 nexioui `BottomBar` 同一个密度；不要改回 `fillMaxWidth()` 通栏——用户为此否掉过两版。选中感只来自滑块那块玻璃，**图标全程一个颜色**（不要改成变蓝/变实色）。结构 = 可见层（整条玻璃 + 全部页签）+ 玻璃滑块 + **复写层**（`LocalIosBottomTabSelectedOnly`，只画 `sliderIndex` 那一项，`translationX = (value - sliderIndex) * tabWidth`）。复写层很关键：图标得装在滑块里跟着走，不能只在原地变个色。
+- 滑块**不垫实色底**（3.4.26）：垫了就是一块灰胶，课程表是玻璃压深一档（`surface` 里 6% 黑 / 深色 10% 白）。不垫就重影，靠 `LocalIosBottomTabFade`（按 `|value - index|` 淡出可见层里被压住那一项）解决，比直接藏好——拖动经过中间项不硬闪。
 - **别照搬课程表的「录制副本 + 滑块采样」**（3.4.25 试过、跑不通）：捕获层 `layerBackdrop` 录图标、滑块采样 combined(page, tabs) 再用折射 shader 输出 —— 玻璃 shader 会改写采样结果的 alpha，滑块永远半透明，把下面可见层那份图标透出来，和折射偏移过的那份错开成重影。只有用纯 lens shader（原样输出 alpha）才成立。
-- 三列通栏时**滑块不能整体放大**：它离胶囊左端只有 4dp，按课程表放大 1.38 倍会直接飞出胶囊，左端露出一块多余的玻璃。按压的放大感交给图标（1.22 倍），滑块只保留拖动方向的橡皮筋拉伸。整条胶囊也不要按压缩放，会让左端露出暗角。
+- 滑块**按压缩放只能到 1.14**（3.4.26 定）：课程表是 1.39，但它是采样玻璃、鼓出胶囊还是玻璃；我们是叠在胶囊上的第二块玻璃，1.39 会从两端甩出一块多余的灰片。放大感交给里面那份图标（1.28 倍）。整条胶囊也不要按压缩放，会让左端露出暗角。
 - 滑块折射带收窄到 `LiquidLens(3.dp, 6.dp)`：默认 10/42 是给大面板定的，对 48dp 高的滑块太猛，边缘会推出亮斑。
 - **验证前先确认材质档**：默认 `material = 0` 是柔光档，走 nexioui `BottomBar`（窄胶囊），根本不是这个底栏。重装应用后必须先去「我的 → 应用材质效果」切到液态玻璃，否则改了半天看的是另一个组件（3.4.25 为此白折腾一小时）。
 - **许可证红线**：hyper_schedule 是 AGPL-3.0，代码一律不搬；可搬的只有 NexioUI / SoftGlass（Apache-2.0）。NexioUI 子集已内置 `com.haooz.nexioui`（3.4.12），主界面底栏默认就是它的 `BottomBar`，随材质档位换样式；底栏样式切换功能已删除，不要再加回来。
