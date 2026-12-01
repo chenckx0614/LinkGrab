@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -180,32 +181,8 @@ private const val FLIP_DIP_RATIO = 0.25f
 /** 材质页压在历史页上时，历史页的模糊（dp）。 */
 private const val FLIP2_BACKDROP_BLUR_DP = 7f
 
-/**
- * 四张材质卡的翻入直接绑在整页翻面的进度上。
- *
- * 起点 0.42 是有讲究的：翻面过 0.5 才换手露出这一页，起点比它早就会被「藏」在半路，
- * 换手时前两张已经转完了。所以让第一张从 0.42 起、每张错开 0.11、各占 0.25，
- * 第四张正好在翻面落定（1.0）那一刻转正。
- */
-private const val MATERIAL_CARD_DELAY = 0.42f
-
-/** 单张材质卡翻入占翻面进度的比例。 */
-private const val MATERIAL_CARD_SPAN = 0.25f
-
-/** 相邻两张材质卡的错峰。 */
-private const val MATERIAL_CARD_STAGGER = 0.11f
-
 /** 材质卡宽高比（裁出来的底栏胶囊 696×140），盒子按它定高，图正好铺满。 */
 private const val MATERIAL_CARD_ASPECT = 696f / 140f
-
-/**
- * 材质卡的透视相机距离（dp）。卡是 4.97:1 的宽条，相机太近（110dp）右边会被压成尖梯形，
- * 拉远到 200dp 压缩更均匀，还能看出是在转。
- */
-private const val MATERIAL_CARD_CAMERA_DP = 200f
-
-/** 材质卡翻入时的起始侧摆角度（度），绕左边为轴。给太大会从一条线展开，65° 起步还能看见内容。 */
-private const val MATERIAL_CARD_SWING = 65f
 
 /** 内容淡入在形变 40% 处结束。 */
 private const val CONTENT_FADE_END = 0.4f
@@ -501,6 +478,21 @@ fun GuideScreen(
         val screenW = constraints.maxWidth.toFloat()
         val screenH = constraints.maxHeight.toFloat()
 
+        // 触摸兜底：引导是盖在主界面上的浮层，卡片之间、文字周围的空档也必须吃掉，
+        // 否则点空处会穿透到下面那页的底栏按钮、滑动还会翻下面那页。
+        // 放在最底下当垫子，页内的按钮在它上面，照样点得到。
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent().changes.forEach { it.consume() }
+                        }
+                    }
+                },
+        )
+
         // 兜底底色：页面缩小 / 淡出时四角露出的仍是引导底色（跟着一起淡，露出主界面）。
         // 只有收尾真的缩小了才画——平时它被欢迎页整块盖住，白画一次全屏渐变。
         Box(
@@ -707,7 +699,6 @@ fun GuideScreen(
                     MaterialPage(
                         selected = materialChoice,
                         enabled = flip2Settled && !finishing,
-                        flip = { flip2P.value },
                         onSelect = { level ->
                             if (level != materialChoice) {
                                 materialChoice = level
@@ -1102,27 +1093,15 @@ private fun materialPreviewRes(level: GlassMaterialLevel): Int = when (level) {
 /**
  * 第 3 页：选材质。四张实拍竖排，每张底下写着它是哪一档，点哪张就换哪一档。
  *
- * 四张卡的转正进度直接取整页翻面的进度 [flip]，所以是「页面翻过来的同时，里面的卡
- * 一张张立起来」，翻面落定最后一张刚到正，中间没有排队等待的空档。
+ * 页内元素不做独立入场动画：整页翻面时内容跟着页面一起转，落定就是最终样子。
  */
 @Composable
 private fun MaterialPage(
     selected: GlassMaterialLevel,
     enabled: Boolean,
-    flip: () -> Float,
     onSelect: (GlassMaterialLevel) -> Unit,
     onNext: () -> Unit,
 ) {
-    val p = flip()
-
-    /** 第 [index] 张卡的翻入进度。 */
-    fun card(index: Int): Float {
-        val startP = MATERIAL_CARD_DELAY + index * MATERIAL_CARD_STAGGER
-        return ((p - startP) / MATERIAL_CARD_SPAN).coerceIn(0f, 1f)
-    }
-
-    val titleP = ((p - 0.46f) / 0.18f).coerceIn(0f, 1f)
-
     Column(
         Modifier
             .fillMaxSize()
@@ -1132,13 +1111,7 @@ private fun MaterialPage(
     ) {
         Spacer(Modifier.weight(1f))
 
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.graphicsLayer {
-                alpha = titleP
-                translationY = (1f - titleP) * 20f
-            },
-        ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 "选一套界面材质",
                 fontSize = 24.sp,
@@ -1161,13 +1134,12 @@ private fun MaterialPage(
                 .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            materialOptions.forEachIndexed { index, (level, label) ->
+            materialOptions.forEach { (level, label) ->
                 MaterialCard(
                     label = label,
                     level = level,
                     selected = selected,
-                    enabled = enabled && card(index) > 0.99f,
-                    enter = card(index),
+                    enabled = enabled,
                     onSelect = onSelect,
                 )
             }
@@ -1177,7 +1149,7 @@ private fun MaterialPage(
 
         PageFooter(
             lastPage = true,
-            enabled = enabled && p > 0.92f,
+            enabled = enabled,
             onClick = onNext,
         )
     }
@@ -1189,8 +1161,7 @@ private fun MaterialPage(
  * 截图已经裁到胶囊本身（696×140），再按 50% 圆角裁一次，四角那点残留背景直接被切掉，
  * 于是页面上只剩一条胶囊，没有矩形底框。
  *
- * 翻入 = 以**左边为轴**从 -78° 转正：一开始就看得见，边扫边正，像一扇门推开，
- * 不做缩放也不做淡入。四张依次错峰，读起来是一张张立起来。
+ * 固定为页面内容，不单独做入场旋转——整页翻面时它跟着页面一起转过来。
  */
 @Composable
 private fun MaterialCard(
@@ -1198,14 +1169,11 @@ private fun MaterialCard(
     level: GlassMaterialLevel,
     selected: GlassMaterialLevel,
     enabled: Boolean,
-    enter: Float,
     onSelect: (GlassMaterialLevel) -> Unit,
 ) {
     val isSelected = level == selected
-    val density = LocalDensity.current
     // 50% 圆角 = 胶囊：和截图里底栏的轮廓完全重合，四角背景就没了
     val shape = RoundedCornerShape(percent = 50)
-    val e = FastOutSlowInEasing.transform(enter)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1215,12 +1183,6 @@ private fun MaterialCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(MATERIAL_CARD_ASPECT)
-                .graphicsLayer {
-                    rotationY = -MATERIAL_CARD_SWING * (1f - e)
-                    // 左边缘当门轴：卡片从左边立起来，不是原地缩小
-                    transformOrigin = TransformOrigin(0f, 0.5f)
-                    cameraDistance = MATERIAL_CARD_CAMERA_DP * density.density
-                }
                 .shadow(
                     elevation = if (isSelected) 14.dp else 7.dp,
                     shape = shape,

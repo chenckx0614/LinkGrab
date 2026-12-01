@@ -125,6 +125,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -146,10 +147,9 @@ import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.linkgrab.app.R
 import com.linkgrab.app.data.model.MediaResult
 import com.linkgrab.app.data.model.MediaType
-import com.linkgrab.app.ui.glass.MenuIcon
-import com.linkgrab.app.ui.glass.NexioMenu
 import com.linkgrab.app.ui.glass.IosChevronLeft
-import com.haooz.nexioui.dropdown.DropdownItem
+import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.internal.computeDragTransform
 import com.haooz.nexioui.iconbutton.IconButton
 import com.linkgrab.app.ui.theme.IOS26BlurHeader
 import com.haooz.nexioui.icon.NexioIcons
@@ -195,22 +195,12 @@ fun ResultScreen(
     var showPreview by remember { mutableStateOf(false) }
     // 点击的缩略图在窗口里的位置：预览从它展开、关闭时收回原位
     var previewOriginBounds by remember { mutableStateOf(Rect.Zero) }
-    // 预览打开时把背后的页面整体糊掉（毛玻璃遮罩：blur + 半透明着色），
-    // 关闭时随收回动画解除。直接对真实内容做 blur，而不是靠遮罩层自己猜。
-    val previewBlur = remember { Animatable(0f) }
-    LaunchedEffect(showPreview) {
-        previewBlur.animateTo(
-            if (showPreview) 1f else 0f,
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-        )
-    }
+    // 预览展开/收起的进度动画由预览层驱动，这里借来给背后页面做毛玻璃。
+    // 用同一根时间轴是关键：收起到 0 的同一帧模糊也归零，不会出现
+    // 「预览已经收回去了、背景还糊着一下再突然清晰」那一下闪。
+    val previewProgress = remember { Animatable(0f) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedImages by remember { mutableStateOf(setOf<Int>()) }
-    // 右上角菜单（玻璃面板从「更多」按钮位置长出来，位置和动画都交给库算）
-    var showMenu by remember { mutableStateOf(false) }
-    var menuFraction by remember { mutableFloatStateOf(0f) }
-    // 展开态 or 正在收起的动画中：两者都要保持 backdrop 录制层挂载
-    val menuVisible = showMenu || menuFraction > 0.01f
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     // 保存清晰度选择（视频）：默认记住上次选的档位（按 label 匹配，比下标
     // 可靠——不同视频的档位数量不一样），没记住过就用最高档。
@@ -228,7 +218,6 @@ fun ResultScreen(
     BackHandler {
         when {
             showPreview -> showPreview = false
-            showMenu -> showMenu = false
             selectionMode -> { selectionMode = false; selectedImages = emptySet() }
             else -> { player?.pause(); onBack() }
         }
@@ -280,15 +269,16 @@ fun ResultScreen(
     }
     // 菜单展开时页面通常停在顶部（没滚动过），录制层默认是卸载的 → 玻璃采
     // 样不到任何内容。把菜单可见性并进条件，展开即强制挂载。
-    val backdropLayerActive = rememberBackdropLayerActive(headerScrolled || menuVisible)
+    val backdropLayerActive = rememberBackdropLayerActive(headerScrolled)
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     // 预览毛玻璃：把 Scaffold 整体（内容 + 吸顶栏 + 底栏）实时模糊，
     // 预览层的半透明着色透出来的就是真正被糊掉的页面
+    val previewBlur = previewProgress.value.coerceIn(0f, 1f)
     Box(
         Modifier
             .fillMaxSize()
-            .then(if (previewBlur.value > 0.01f) Modifier.blur(18.dp * previewBlur.value) else Modifier),
+            .then(if (previewBlur > 0.002f) Modifier.blur(18.dp * previewBlur) else Modifier),
     ) {
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -416,9 +406,8 @@ fun ResultScreen(
                     else { player?.pause(); onBack() }
                 },
             )
-            // 右上角菜单：与历史记录同一个控件（玻璃面板从按钮位置长出来）。
-            // 它不在 IOS26BlurHeader 里，得自己把材质可见度推下去，否则页面没滚动时
-            // 这颗圆钮会一直顶着玻璃底。
+            // 多选入口：点一下直接进多选，不再先弹一层「选择」菜单。
+            // 多选态下这颗钮变对勾，再点退出。
             if (result?.type == MediaType.IMAGE && result.images.size > 1) {
                 // 吸顶栏右侧：栏高 52dp、按钮 42dp → 顶边内缩 5dp；右缘与栏内边距 20dp 对齐
                 Box(
@@ -427,59 +416,15 @@ fun ResultScreen(
                         .padding(top = topInset + 5.dp, end = 20.dp),
                     contentAlignment = Alignment.TopEnd,
                 ) {
-                    NexioMenu(
-                        show = showMenu,
-                        onDismiss = { showMenu = false },
+                    IconButton(
+                        icon = if (selectionMode) Icons.Default.Check else Icons.Default.Checklist,
+                        contentDescription = if (selectionMode) "完成" else "多选",
+                        onClick = {
+                            selectionMode = !selectionMode
+                            selectedImages = emptySet()
+                        },
                         backdrop = headerBackdrop,
-                        onFractionChange = { menuFraction = it },
-                        fadeTrigger = true,
-                        items = buildList {
-                            if (selectionMode) {
-                                add(
-                                    DropdownItem(
-                                        text = if (selectedImages.size == result.images.size) "取消全选" else "全选",
-                                        icon = { MenuIcon(Icons.Default.SelectAll, iosLabel()) },
-                                        onClick = {
-                                            selectedImages = if (selectedImages.size == result.images.size) {
-                                                emptySet()
-                                            } else {
-                                                result.images.indices.toSet()
-                                            }
-                                        },
-                                    ),
-                                )
-                                add(
-                                    DropdownItem(
-                                        text = "完成",
-                                        icon = { MenuIcon(Icons.Default.Check, iosLabel()) },
-                                        onClick = {
-                                            selectionMode = false
-                                            selectedImages = emptySet()
-                                        },
-                                    ),
-                                )
-                            } else {
-                                add(
-                                    DropdownItem(
-                                        text = "选择",
-                                        icon = { MenuIcon(Icons.Default.Checklist, iosLabel()) },
-                                        onClick = {
-                                            selectionMode = true
-                                            selectedImages = emptySet()
-                                        },
-                                    ),
-                                )
-                            }
-                        },
-                        trigger = {
-                            IconButton(
-                                icon = Icons.Default.MoreVert,
-                                contentDescription = "更多",
-                                onClick = { showMenu = true },
-                                backdrop = headerBackdrop,
-                                containerAlpha = headerMaterialAlpha,
-                            )
-                        },
+                        containerAlpha = headerMaterialAlpha,
                     )
                 }
             }
@@ -493,6 +438,7 @@ fun ResultScreen(
             livePhotos = result.livePhotos,
             initialIndex = selectedImageIndex,
             originBounds = previewOriginBounds,
+            progress = previewProgress,
             onClose = { showPreview = false },
             onDownload = { index ->
                 viewModel.downloadImage(context, result.images[index], "LinkGrab_${System.currentTimeMillis()}_$index.jpg")
@@ -1317,6 +1263,8 @@ private fun ImagePreviewOverlay(
     livePhotos: Map<Int, List<String>>,
     initialIndex: Int,
     originBounds: Rect,
+    /** 展开进度：0 = 缩略图原位，1 = 全屏。由外层持有，背后的毛玻璃跟着它一起走。 */
+    progress: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     onClose: () -> Unit,
     onDownload: (Int) -> Unit,
     onDownloadLive: (Int) -> Unit,
@@ -1349,8 +1297,7 @@ private fun ImagePreviewOverlay(
         onDispose { exoPlayer?.pause(); exoPlayer?.release() }
     }
 
-    // ---- 转场进度：0 = 缩略图原位，1 = 全屏展开 ----
-    val progress = remember { Animatable(0f) }
+    // ---- 转场进度：0 = 缩略图原位，1 = 全屏展开（Animatable 由外层传入） ----
     var dismissing by remember { mutableStateOf(false) }
     var fadeDismiss by remember { mutableStateOf(false) }
     var screenSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
@@ -1668,56 +1615,42 @@ private fun PreviewAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onClick: () -> Unit,
 ) {
-    val view = LocalView.current
-    val scope = rememberCoroutineScope()
-    val press = remember { Animatable(0f) }
-    val touch = remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val animationScope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    // 和全局按钮同一套按压：轻微生长 + 朝触点压一点，光斑跟随手指
+    val highlight = remember(animationScope) { InteractiveHighlight(animationScope) }
+    val interaction = remember { MutableInteractionSource() }
 
     Box(
         modifier = Modifier
-            .pointerInput(onClick) {
-                detectTapGestures(
-                    onPress = { pos ->
-                        touch.value = pos
-                        view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                        scope.launch { press.animateTo(1f, spring(1f, 1200f, 0.001f)) }
-                        val released = try {
-                            awaitRelease()
-                            true
-                        } catch (_: Exception) {
-                            false
-                        }
-                        scope.launch { press.animateTo(0f, spring(0.5f, 320f, 0.001f)) }
-                        if (released) onClick()
-                    },
-                )
-            }
             .graphicsLayer {
-                // Apple 规范：按压时轻微生长，松手果冻回弹
-                val s = 1f + 0.08f * press.value
-                scaleX = s
-                scaleY = s
+                clip = false
+                val drag = computeDragTransform(
+                    width = size.width,
+                    height = size.height,
+                    fraction = 0f,
+                    pressProgress = highlight.pressProgress,
+                    offset = highlight.offset,
+                    density = this,
+                    shapeAspectRatio = 1f,
+                )
+                scaleX = drag.scaleX
+                scaleY = drag.scaleY
+                translationX = drag.translationX
+                translationY = drag.translationY
             }
             .clip(RoundedCornerShape(19.dp))
             .background(if (active) iosBlue() else Color.Transparent)
-            .drawWithContent {
-                drawContent()
-                val p = press.value
-                if (p > 0.01f) {
-                    // 触摸点照亮（illumination from touch point），clip 限制在胶囊内
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.32f * p),
-                                Color.Transparent,
-                            ),
-                            center = touch.value,
-                            radius = size.minDimension * 1.2f,
-                        ),
-                        blendMode = androidx.compose.ui.graphics.BlendMode.Plus,
-                    )
-                }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                onClick()
             }
+            .then(highlight.modifier)
+            .then(highlight.gestureModifier)
             .padding(horizontal = 13.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
