@@ -1,7 +1,6 @@
 package com.linkgrab.app.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -17,6 +16,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -176,17 +176,20 @@ private const val FLIP_CARD_CORNER_DP = 26f
 /** 翻面时卡片横向「U 型侧摆」幅度（相对卡片宽度）。 */
 private const val FLIP_DIP_RATIO = 0.25f
 
-/** 历史页 → 材质页：面板从屏幕下方上来的起始位移（相对屏高）。 */
-private const val PANEL_TRAVEL = 0.58f
+/** 材质页压在历史页上时，历史页的模糊（dp）。 */
+private const val FLIP2_BACKDROP_BLUR_DP = 7f
 
-/** 面板上升时的初始后仰角度（度），落定归零。 */
-private const val PANEL_TILT = 6f
+/** 材质页四张卡依次翻入的总时长（毫秒）。 */
+private const val MATERIAL_ENTER_MILLIS = 1200
 
-/** 面板顶部的圆角（dp）：上升途中是圆角，落定收平。 */
-private const val PANEL_CORNER_DP = 44f
+/** 单张材质卡的翻入时长（占 [MATERIAL_ENTER_MILLIS] 的比例）。 */
+private const val MATERIAL_CARD_SPAN = 0.42f
 
-/** 面板压在历史页上时，历史页的模糊（dp）。 */
-private const val PANEL_BACKDROP_BLUR_DP = 7f
+/** 相邻两张材质卡的错峰。 */
+private const val MATERIAL_CARD_STAGGER = 0.10f
+
+/** 第一张材质卡的起始延迟：整页翻面还在铺开时它就已经开始转正了。 */
+private const val MATERIAL_CARD_DELAY = 0.18f
 
 /** 内容淡入在形变 40% 处结束。 */
 private const val CONTENT_FADE_END = 0.4f
@@ -226,8 +229,8 @@ private fun flipGrow(p: Float): Float {
  *    40% 之后圆展开成铺满全屏的圆角矩形（不是从头就是矩形）；
  * 2) 历史：点下一页时，解析页缩到 0.9、变模糊、压暗当背景，那张截图卡片被「拎起来」
  *    沿 U 型轨迹摆出去、边翻边长成整页，落到历史页；
- * 3) 材质：历史页在背后糊掉，材质面板带顶部圆角从屏幕下方翻上来，落定收平；
- *    四档各配一张按压态底栏实拍，选中即写进设置，下面就是主界面。
+ * 3) 材质：同一套翻面再来一次（源矩形是历史页那张截图卡），落定后四张材质实拍
+ *    依次绕 Y 轴转正；每张底下是小字名字，点哪张就写哪一档，下面就是主界面。
  *
  * 末页对勾 → 整层缩到 0.8、模糊 8dp、淡出，主界面在下面同步弹进来。
  */
@@ -254,24 +257,28 @@ fun GuideScreen(
     // 解析页 → 历史页：卡片翻面
     val flipP = remember { Animatable(0f) }
 
-    // 历史页 → 材质页：面板上浮
-    val panelP = remember { Animatable(0f) }
+    // 历史页 → 材质页：同一套翻面，源矩形换成历史页那张截图卡
+    val flip2P = remember { Animatable(0f) }
 
     // 源矩形：按点击那一刻的屏幕坐标取，避开图层缩放的干扰
     var arrowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var parseCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var historyCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var buttonRect by remember { mutableStateOf(Rect.Zero) }
     var flipCard by remember { mutableStateOf(Rect.Zero) }
+    var flip2Card by remember { mutableStateOf(Rect.Zero) }
 
     val morphBlurPx = with(density) { BACKGROUND_BLUR_DP.dp.toPx() }
 
     val morphSettled by remember { derivedStateOf { morphP.value >= 0.999f } }
     val flipStarted by remember { derivedStateOf { flipP.value > 0.001f } }
     val flipSettled by remember { derivedStateOf { flipP.value >= 0.999f } }
+    val flip2Settled by remember { derivedStateOf { flip2P.value >= 0.999f } }
 
     // 翻面是不是在往回走。回程不再让原卡片跟着淡入——飞回来的那张卡在落定前
     // 一直比原卡偏一点，两张一起显示就是「图片下面还有一张」。
     var flipReversing by remember { mutableStateOf(false) }
+    var flip2Reversing by remember { mutableStateOf(false) }
 
     // ---- 预热：欢迎页停留时把后两页在真实尺寸上画一帧（几乎全透明） ----
     // 位图解码、字体排版、裁切路径、模糊着色器都会在这一帧里初始化，
@@ -378,18 +385,17 @@ fun GuideScreen(
             }
 
             2 -> {
+                // 源矩形同样取点击这一刻的坐标：历史页此刻没有任何缩放
+                flip2Card = historyCoords
+                    ?.takeIf { it.isAttached }
+                    ?.boundsInRoot()
+                    ?: Rect.Zero
                 page = 3
+                flip2Reversing = false
                 navigating = true
                 scope.launch {
-                    panelP.snapTo(0f)
-                    // 弹簧落位，阻尼临界：面板「扑」上来停住，不回弹（项目动画规范）
-                    panelP.animateTo(
-                        1f,
-                        spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessLow,
-                        ),
-                    )
+                    flip2P.snapTo(0f)
+                    flip2P.animateTo(1f, tween(FLIP_MILLIS, easing = FastOutSlowInEasing))
                     navigating = false
                 }
             }
@@ -415,10 +421,12 @@ fun GuideScreen(
         navigating = true
         when (page) {
             3 -> {
-                // 面板落回屏幕外，落定那一刻再切页：此时它已经完全不在了，切页不跳
+                // 和第一次翻面一样：落定那一刻正反面已经重合，此时再切页不跳
+                flip2Reversing = true
                 scope.launch {
-                    panelP.animateTo(0f, tween(340, easing = FastOutSlowInEasing))
+                    flip2P.animateTo(0f, tween(FLIP_MILLIS, easing = FastOutSlowInEasing))
                     page = 2
+                    flip2Reversing = false
                     navigating = false
                 }
             }
@@ -632,7 +640,7 @@ fun GuideScreen(
                 }
             }
 
-            // ---- 历史页：从翻转的卡片背面转进来 ----
+            // ---- 历史页：从翻转的卡片背面转进来；翻去材质页时退到后面糊掉 ----
             if (page >= 2) {
                 FlipLayer(
                     progress = { flipP.value },
@@ -642,8 +650,8 @@ fun GuideScreen(
                     t1 = { t1.value },
                     t2 = { t2.value },
                     t3 = { t3.value },
-                    recede = { if (page >= 3) panelP.value else 0f },
-                    blurPx = with(density) { PANEL_BACKDROP_BLUR_DP.dp.toPx() },
+                    recede = { flip2P.value },
+                    blurPx = with(density) { FLIP2_BACKDROP_BLUR_DP.dp.toPx() },
                     front = {
                         GuideImageCard(imageRes = R.drawable.guide_parse)
                     },
@@ -653,24 +661,36 @@ fun GuideScreen(
                         title = "这里可以看历史解析记录",
                         subtitle = "随时回看或再次下载已保存的内容",
                         enabled = flipSettled && !finishing,
+                        onCardCoords = { historyCoords = it },
+                        cardAlpha = {
+                            if (flip2Reversing) {
+                                0f
+                            } else {
+                                1f - (flip2P.value / 0.18f).coerceIn(0f, 1f)
+                            }
+                        },
                         onNext = { goNext() },
                     )
                 }
             }
 
-            // ---- 材质页：面板带顶部圆角从屏幕下方翻上来，历史页在背后糊掉 ----
+            // ---- 材质页：再翻一次面，落定后四张实拍依次转正 ----
             if (page >= 3) {
-                MaterialLayer(
-                    progress = { panelP.value },
+                FlipLayer(
+                    progress = { flip2P.value },
+                    card = flip2Card,
                     screenW = screenW,
                     screenH = screenH,
                     t1 = { t1.value },
                     t2 = { t2.value },
                     t3 = { t3.value },
+                    front = {
+                        GuideImageCard(imageRes = R.drawable.guide_history)
+                    },
                 ) {
                     MaterialPage(
                         selected = materialChoice,
-                        enabled = panelP.value >= 0.999f && !finishing,
+                        enabled = flip2Settled && !finishing,
                         onSelect = { level ->
                             if (level != materialChoice) {
                                 materialChoice = level
@@ -1047,81 +1067,6 @@ private fun FlipLayer(
     }
 }
 
-/**
- * 材质面板的轮廓：上升途中顶部带圆角、底部齐平（像一张从下面推上来的纸），落定收平。
- * 落定后必须回到直角，否则屏幕四角会露出被压在后面的历史页。
- */
-private class PanelShape(
-    private val progress: () -> Float,
-    private val cornerPx: Float,
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val p = progress()
-        if (p >= 0.999f) return Outline.Rectangle(Rect(Offset.Zero, size))
-        val r = (cornerPx * (1f - p)).coerceIn(0f, min(size.width, size.height) / 2f)
-        return Outline.Rounded(
-            RoundRect(
-                left = 0f,
-                top = 0f,
-                right = size.width,
-                bottom = size.height,
-                topLeftCornerRadius = CornerRadius(r, r),
-                topRightCornerRadius = CornerRadius(r, r),
-            ),
-        )
-    }
-}
-
-/**
- * 材质面板层：整页从屏幕下方翻上来。
- *
- * 位移走屏高的 [PANEL_TRAVEL]，同时从 0.965 抬到 1、后仰 [PANEL_TILT] 度收正；
- * 顶部圆角从 [PANEL_CORNER_DP] 收到 0。历史页由 [FlipLayer] 自己的 recede 糊掉，
- * 这里只负责面板本体，所以内容能自己错峰入场（见 [MaterialPage]）。
- */
-@Composable
-private fun MaterialLayer(
-    progress: () -> Float,
-    screenW: Float,
-    screenH: Float,
-    t1: () -> Float,
-    t2: () -> Float,
-    t3: () -> Float,
-    content: @Composable () -> Unit,
-) {
-    val cornerPx = with(LocalDensity.current) { PANEL_CORNER_DP.dp.toPx() }
-    val shape = remember(cornerPx) { PanelShape(progress, cornerPx) }
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                val p = progress()
-                translationY = screenH * PANEL_TRAVEL * (1f - p)
-                val s = 0.965f + 0.035f * p
-                scaleX = s
-                scaleY = s
-                rotationX = -PANEL_TILT * (1f - p)
-                cameraDistance = screenW * 0.25f
-            }
-            // 阴影放在层内：跟着面板一起移动，不会在屏幕外留下一道
-            .shadow(
-                elevation = 26.dp,
-                shape = shape,
-                ambientColor = AuroraPurple.copy(alpha = 0.4f),
-                spotColor = AuroraPurple.copy(alpha = 0.45f),
-            )
-            .clip(shape)
-            .drawBehind { drawAurora(t1(), t2(), t3()) },
-    ) {
-        content()
-    }
-}
-
 /** 四档材质的短名（设置页里那套是全称，这里一行要放下两个字加对勾）。 */
 private val materialOptions: List<Pair<GlassMaterialLevel, String>> = listOf(
     GlassMaterialLevel.SOFT to "柔光",
@@ -1138,10 +1083,11 @@ private fun materialPreviewRes(level: GlassMaterialLevel): Int = when (level) {
 }
 
 /**
- * 第 3 页：选材质。大图是**当前档位按住时的真实底栏**，点哪一档图就换成哪一档。
+ * 第 3 页：选材质。四张实拍竖排，每张底下写着它是哪一档，点哪张就换哪一档。
  *
- * 内容分块错峰上浮（标题 → 预览 → 两行选项 → 按钮），这样面板还在往上滑的时候
- * 东西已经一块块落位，读起来是「面板推开历史页、内容自己铺开」。
+ * 四张卡依次绕 Y 轴从侧面转正（错峰）：整页还在翻面的时候第一张就已经开始转，
+ * 落定后剩下的接着立起来。所以读起来是「卡片翻过来、上面的材质一块块立起来」，
+ * 而不是一页纸整体滑上来。
  */
 @Composable
 private fun MaterialPage(
@@ -1152,11 +1098,17 @@ private fun MaterialPage(
 ) {
     val contentP = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        contentP.animateTo(1f, tween(820, easing = FastOutSlowInEasing))
+        // 线性推进，每张卡自己按起点取窗口：错峰只挪起点，不改各自的缓动
+        contentP.animateTo(1f, tween(MATERIAL_ENTER_MILLIS, easing = LinearEasing))
     }
 
-    fun block(index: Int): Float =
-        ((contentP.value - index * 0.1f) / 0.44f).coerceIn(0f, 1f)
+    /** 第 [index] 张卡的翻入进度。 */
+    fun card(index: Int): Float {
+        val startP = MATERIAL_CARD_DELAY + index * MATERIAL_CARD_STAGGER
+        return ((contentP.value - startP) / MATERIAL_CARD_SPAN).coerceIn(0f, 1f)
+    }
+
+    val titleP = (contentP.value / 0.3f).coerceIn(0f, 1f)
 
     Column(
         Modifier
@@ -1170,8 +1122,8 @@ private fun MaterialPage(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.graphicsLayer {
-                alpha = block(0)
-                translationY = (1f - block(0)) * 24f
+                alpha = titleP
+                translationY = (1f - titleP) * 20f
             },
         ) {
             Text(
@@ -1189,64 +1141,21 @@ private fun MaterialPage(
             )
         }
 
-        Box(
-            Modifier
-                .padding(horizontal = 12.dp)
-                .padding(top = 26.dp)
-                .fillMaxWidth()
-                .graphicsLayer {
-                    alpha = block(1)
-                    translationY = (1f - block(1)) * 28f
-                },
-        ) {
-            GuidePreviewCard(selected)
-        }
-
         Column(
             Modifier
-                .padding(horizontal = 26.dp)
-                .padding(top = 20.dp)
+                .padding(horizontal = 40.dp)
+                .padding(top = 22.dp)
                 .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MaterialOption(
-                    label = materialOptions[0].second,
-                    level = materialOptions[0].first,
+            materialOptions.forEachIndexed { index, (level, label) ->
+                MaterialCard(
+                    label = label,
+                    level = level,
                     selected = selected,
-                    enabled = enabled,
-                    enter = block(2),
+                    enabled = enabled && card(index) > 0.99f,
+                    enter = card(index),
                     onSelect = onSelect,
-                    modifier = Modifier.weight(1f),
-                )
-                MaterialOption(
-                    label = materialOptions[1].second,
-                    level = materialOptions[1].first,
-                    selected = selected,
-                    enabled = enabled,
-                    enter = block(2),
-                    onSelect = onSelect,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MaterialOption(
-                    label = materialOptions[2].second,
-                    level = materialOptions[2].first,
-                    selected = selected,
-                    enabled = enabled,
-                    enter = block(3),
-                    onSelect = onSelect,
-                    modifier = Modifier.weight(1f),
-                )
-                MaterialOption(
-                    label = materialOptions[3].second,
-                    level = materialOptions[3].first,
-                    selected = selected,
-                    enabled = enabled,
-                    enter = block(3),
-                    onSelect = onSelect,
-                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -1255,78 +1164,82 @@ private fun MaterialPage(
 
         PageFooter(
             lastPage = true,
-            enabled = enabled && contentP.value > 0.9f,
+            enabled = enabled && contentP.value > 0.92f,
             onClick = onNext,
         )
     }
 }
 
-/** 预览卡：白卡 + 当前档位的底栏实拍，切档时交叉淡入。 */
+/**
+ * 一张材质实拍 + 底下的小字名字。
+ *
+ * 翻入 = 绕 Y 轴从 -88° 转正（转到位前几乎看不到，所以透明度跟着进度走不会突现），
+ * 同时从 0.96 放大一点点。选中后描一圈蓝边、名字变蓝并补一个对勾。
+ */
 @Composable
-private fun GuidePreviewCard(level: GlassMaterialLevel) {
-    Box(
-        Modifier
-            .shadow(
-                elevation = 30.dp,
-                shape = RoundedCornerShape(22.dp),
-                ambientColor = AuroraPurple.copy(alpha = 0.4f),
-                spotColor = AuroraPurple.copy(alpha = 0.4f),
-            )
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color.White.copy(alpha = 0.85f))
-            .padding(8.dp),
-    ) {
-        Crossfade(
-            targetState = level,
-            animationSpec = tween(240, easing = FastOutSlowInEasing),
-            label = "guideMaterialPreview",
-        ) { current ->
-            Image(
-                painter = painterResource(materialPreviewRes(current)),
-                contentDescription = null,
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp)),
-            )
-        }
-    }
-}
-
-/** 一颗材质选项：选中变白底蓝字加对勾，没选中是半透明白底。 */
-@Composable
-private fun MaterialOption(
+private fun MaterialCard(
     label: String,
     level: GlassMaterialLevel,
     selected: GlassMaterialLevel,
     enabled: Boolean,
     enter: Float,
     onSelect: (GlassMaterialLevel) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val isSelected = level == selected
-    val shape = RoundedCornerShape(18.dp)
-    Box(
-        modifier
-            .height(56.dp)
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(16.dp)
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
             .graphicsLayer {
-                alpha = enter
-                translationY = (1f - enter) * 20f
+                val e = FastOutSlowInEasing.transform(enter)
+                rotationY = -88f * (1f - e)
+                transformOrigin = TransformOrigin(0.5f, 0.5f)
+                // 卡片不宽，相机拉远一点：转过 88° 时两边不会甩出画外
+                cameraDistance = 90f * density.density
+                translationY = (1f - e) * 14f
+                val s = 0.96f + 0.04f * e
+                scaleX = s
+                scaleY = s
+                alpha = e
             }
-            .clip(shape)
-            .background(
-                if (isSelected) Color.White.copy(alpha = 0.97f)
-                else Color.White.copy(alpha = 0.52f),
-            )
             .clickable(enabled = enabled) { onSelect(level) },
-        contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = if (isSelected) 18.dp else 8.dp,
+                    shape = shape,
+                    ambientColor = AuroraPurple.copy(alpha = 0.5f),
+                    spotColor = AuroraPurple.copy(alpha = 0.5f),
+                )
+                .then(if (isSelected) Modifier.border(2.dp, iosBlue(), shape) else Modifier)
+                .clip(shape)
+                .background(Color.White.copy(alpha = if (isSelected) 0.96f else 0.62f))
+                .padding(5.dp),
+        ) {
+            Image(
+                painter = painterResource(materialPreviewRes(level)),
+                contentDescription = null,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp)),
+            )
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = 7.dp),
+        ) {
             Text(
                 label,
-                fontSize = 15.sp,
+                fontSize = 13.sp,
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (isSelected) iosBlue() else GuideInk.copy(alpha = 0.66f),
+                color = if (isSelected) iosBlue() else GuideInk.copy(alpha = 0.6f),
             )
             if (isSelected) {
                 Icon(
@@ -1334,8 +1247,8 @@ private fun MaterialOption(
                     contentDescription = null,
                     tint = iosBlue(),
                     modifier = Modifier
-                        .padding(start = 6.dp)
-                        .size(16.dp),
+                        .padding(start = 4.dp)
+                        .size(13.dp),
                 )
             }
         }
