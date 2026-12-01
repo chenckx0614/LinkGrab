@@ -1,6 +1,7 @@
 package com.linkgrab.app.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -17,9 +18,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -84,6 +88,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.softglass.GlassMaterialLevel
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.linkgrab.app.R
 import com.linkgrab.app.ui.theme.iosBlue
@@ -171,6 +176,18 @@ private const val FLIP_CARD_CORNER_DP = 26f
 /** 翻面时卡片横向「U 型侧摆」幅度（相对卡片宽度）。 */
 private const val FLIP_DIP_RATIO = 0.25f
 
+/** 历史页 → 材质页：面板从屏幕下方上来的起始位移（相对屏高）。 */
+private const val PANEL_TRAVEL = 0.58f
+
+/** 面板上升时的初始后仰角度（度），落定归零。 */
+private const val PANEL_TILT = 6f
+
+/** 面板顶部的圆角（dp）：上升途中是圆角，落定收平。 */
+private const val PANEL_CORNER_DP = 44f
+
+/** 面板压在历史页上时，历史页的模糊（dp）。 */
+private const val PANEL_BACKDROP_BLUR_DP = 7f
+
 /** 内容淡入在形变 40% 处结束。 */
 private const val CONTENT_FADE_END = 0.4f
 
@@ -202,18 +219,22 @@ private fun flipGrow(p: Float): Float {
 }
 
 /**
- * 引导页（三页），转场照课程表的引导流程：
+ * 引导页（四页），转场照课程表的引导流程：
  *
  * 0) 欢迎：弥散渐变 + 大数字「4」+ LinkGrab，底部一颗白色圆形按钮；
  * 1) 解析：点按钮后整页**从这颗按钮长出来**——前 40% 是一个从小长到大的正圆，
  *    40% 之后圆展开成铺满全屏的圆角矩形（不是从头就是矩形）；
  * 2) 历史：点下一页时，解析页缩到 0.9、变模糊、压暗当背景，那张截图卡片被「拎起来」
- *    沿 U 型轨迹摆出去、边翻边长成整页，落到历史页。
+ *    沿 U 型轨迹摆出去、边翻边长成整页，落到历史页；
+ * 3) 材质：历史页在背后糊掉，材质面板带顶部圆角从屏幕下方翻上来，落定收平；
+ *    四档各配一张按压态底栏实拍，选中即写进设置，下面就是主界面。
  *
  * 末页对勾 → 整层缩到 0.8、模糊 8dp、淡出，主界面在下面同步弹进来。
  */
 @Composable
 fun GuideScreen(
+    initialMaterial: GlassMaterialLevel = GlassMaterialLevel.SOFT,
+    onMaterialSelected: (GlassMaterialLevel) -> Unit = {},
     onFinishStart: () -> Unit = {},
     onFinished: () -> Unit,
 ) {
@@ -223,12 +244,18 @@ fun GuideScreen(
 
     var page by remember { mutableIntStateOf(0) }
 
+    // 材质页当前选中的档位（点了立刻生效，主界面就在这层下面）
+    var materialChoice by remember { mutableStateOf(initialMaterial) }
+
     // 欢迎页 → 解析页：形变进度（裁切 / 缩放共一条，位移另算一条）
     val morphP = remember { Animatable(0f) }
     val morphTy = remember { Animatable(0f) }
 
     // 解析页 → 历史页：卡片翻面
     val flipP = remember { Animatable(0f) }
+
+    // 历史页 → 材质页：面板上浮
+    val panelP = remember { Animatable(0f) }
 
     // 源矩形：按点击那一刻的屏幕坐标取，避开图层缩放的干扰
     var arrowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -350,6 +377,23 @@ fun GuideScreen(
                 }
             }
 
+            2 -> {
+                page = 3
+                navigating = true
+                scope.launch {
+                    panelP.snapTo(0f)
+                    // 弹簧落位，阻尼临界：面板「扑」上来停住，不回弹（项目动画规范）
+                    panelP.animateTo(
+                        1f,
+                        spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessLow,
+                        ),
+                    )
+                    navigating = false
+                }
+            }
+
             else -> {
                 // 先让主界面开始弹入，再把自己收进屏幕里
                 onFinishStart()
@@ -370,6 +414,15 @@ fun GuideScreen(
         haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
         navigating = true
         when (page) {
+            3 -> {
+                // 面板落回屏幕外，落定那一刻再切页：此时它已经完全不在了，切页不跳
+                scope.launch {
+                    panelP.animateTo(0f, tween(340, easing = FastOutSlowInEasing))
+                    page = 2
+                    navigating = false
+                }
+            }
+
             2 -> {
                 flipReversing = true
                 scope.launch {
@@ -527,10 +580,22 @@ fun GuideScreen(
                             imageRes = R.drawable.guide_history,
                             title = "这里可以看历史解析记录",
                             subtitle = "随时回看或再次下载已保存的内容",
-                            lastPage = true,
                             enabled = false,
                             onNext = {},
                         )
+                    }
+                    // 材质页那四张实拍也要在这里解码一次，否则第 4 页第一帧会卡
+                    Box(
+                        Modifier
+                            .size(1.dp)
+                            .graphicsLayer { alpha = 0.004f },
+                    ) {
+                        materialOptions.forEach { (level, _) ->
+                            Image(
+                                painter = painterResource(materialPreviewRes(level)),
+                                contentDescription = null,
+                            )
+                        }
                     }
                 }
             }
@@ -577,6 +642,8 @@ fun GuideScreen(
                     t1 = { t1.value },
                     t2 = { t2.value },
                     t3 = { t3.value },
+                    recede = { if (page >= 3) panelP.value else 0f },
+                    blurPx = with(density) { PANEL_BACKDROP_BLUR_DP.dp.toPx() },
                     front = {
                         GuideImageCard(imageRes = R.drawable.guide_parse)
                     },
@@ -585,8 +652,33 @@ fun GuideScreen(
                         imageRes = R.drawable.guide_history,
                         title = "这里可以看历史解析记录",
                         subtitle = "随时回看或再次下载已保存的内容",
-                        lastPage = true,
                         enabled = flipSettled && !finishing,
+                        onNext = { goNext() },
+                    )
+                }
+            }
+
+            // ---- 材质页：面板带顶部圆角从屏幕下方翻上来，历史页在背后糊掉 ----
+            if (page >= 3) {
+                MaterialLayer(
+                    progress = { panelP.value },
+                    screenW = screenW,
+                    screenH = screenH,
+                    t1 = { t1.value },
+                    t2 = { t2.value },
+                    t3 = { t3.value },
+                ) {
+                    MaterialPage(
+                        selected = materialChoice,
+                        enabled = panelP.value >= 0.999f && !finishing,
+                        onSelect = { level ->
+                            if (level != materialChoice) {
+                                materialChoice = level
+                                // 主界面就在这层下面，设置一写就换外观，收尾时已经是选好的样子
+                                onMaterialSelected(level)
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            }
+                        },
                         onNext = { goNext() },
                     )
                 }
@@ -864,6 +956,9 @@ private fun FlipLayer(
     t2: () -> Float,
     t3: () -> Float,
     front: @Composable () -> Unit,
+    // 被下一页（材质面板）压下去的程度：整页糊掉 + 压暗，自己不动
+    recede: () -> Float = { 0f },
+    blurPx: Float = 0f,
     back: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -889,10 +984,9 @@ private fun FlipLayer(
                 .fillMaxSize()
                 .drawBehind {
                     val p = progress()
-                    if (p < 1f) {
-                        val a = FLIP_DIM * p
-                        if (a > 0.001f) drawRect(Color.Black.copy(alpha = a))
-                    }
+                    // 翻面期按进度压暗；材质面板上浮时再压一层，把历史页推到后面
+                    val dim = maxOf(if (p < 1f) FLIP_DIM * p else 0f, 0.3f * recede())
+                    if (dim > 0.001f) drawRect(Color.Black.copy(alpha = dim))
                 },
         )
 
@@ -916,6 +1010,12 @@ private fun FlipLayer(
                     // 左边往后压、右边翘起来 = 负向角；背面接着翻回来
                     rotationY = -180f * (1f + p)
                     alpha = if (p > 0.5f) 1f else 0f
+                    val r = blurPx * recede()
+                    renderEffect = if (r > 0.01f) {
+                        BlurEffect(null, r, r, TileMode.Clamp)
+                    } else {
+                        null
+                    }
                 }
                 .clip(revealShape)
                 .drawBehind { drawAurora(t1(), t2(), t3()) },
@@ -943,6 +1043,301 @@ private fun FlipLayer(
                 .clip(cardShape),
         ) {
             front()
+        }
+    }
+}
+
+/**
+ * 材质面板的轮廓：上升途中顶部带圆角、底部齐平（像一张从下面推上来的纸），落定收平。
+ * 落定后必须回到直角，否则屏幕四角会露出被压在后面的历史页。
+ */
+private class PanelShape(
+    private val progress: () -> Float,
+    private val cornerPx: Float,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val p = progress()
+        if (p >= 0.999f) return Outline.Rectangle(Rect(Offset.Zero, size))
+        val r = (cornerPx * (1f - p)).coerceIn(0f, min(size.width, size.height) / 2f)
+        return Outline.Rounded(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                topLeftCornerRadius = CornerRadius(r, r),
+                topRightCornerRadius = CornerRadius(r, r),
+            ),
+        )
+    }
+}
+
+/**
+ * 材质面板层：整页从屏幕下方翻上来。
+ *
+ * 位移走屏高的 [PANEL_TRAVEL]，同时从 0.965 抬到 1、后仰 [PANEL_TILT] 度收正；
+ * 顶部圆角从 [PANEL_CORNER_DP] 收到 0。历史页由 [FlipLayer] 自己的 recede 糊掉，
+ * 这里只负责面板本体，所以内容能自己错峰入场（见 [MaterialPage]）。
+ */
+@Composable
+private fun MaterialLayer(
+    progress: () -> Float,
+    screenW: Float,
+    screenH: Float,
+    t1: () -> Float,
+    t2: () -> Float,
+    t3: () -> Float,
+    content: @Composable () -> Unit,
+) {
+    val cornerPx = with(LocalDensity.current) { PANEL_CORNER_DP.dp.toPx() }
+    val shape = remember(cornerPx) { PanelShape(progress, cornerPx) }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val p = progress()
+                translationY = screenH * PANEL_TRAVEL * (1f - p)
+                val s = 0.965f + 0.035f * p
+                scaleX = s
+                scaleY = s
+                rotationX = -PANEL_TILT * (1f - p)
+                cameraDistance = screenW * 0.25f
+            }
+            // 阴影放在层内：跟着面板一起移动，不会在屏幕外留下一道
+            .shadow(
+                elevation = 26.dp,
+                shape = shape,
+                ambientColor = AuroraPurple.copy(alpha = 0.4f),
+                spotColor = AuroraPurple.copy(alpha = 0.45f),
+            )
+            .clip(shape)
+            .drawBehind { drawAurora(t1(), t2(), t3()) },
+    ) {
+        content()
+    }
+}
+
+/** 四档材质的短名（设置页里那套是全称，这里一行要放下两个字加对勾）。 */
+private val materialOptions: List<Pair<GlassMaterialLevel, String>> = listOf(
+    GlassMaterialLevel.SOFT to "柔光",
+    GlassMaterialLevel.LIQUID to "液态",
+    GlassMaterialLevel.FROSTED to "磨砂",
+    GlassMaterialLevel.NONE to "无材质",
+)
+
+private fun materialPreviewRes(level: GlassMaterialLevel): Int = when (level) {
+    GlassMaterialLevel.SOFT -> R.drawable.guide_material_soft
+    GlassMaterialLevel.LIQUID -> R.drawable.guide_material_liquid
+    GlassMaterialLevel.FROSTED -> R.drawable.guide_material_frosted
+    GlassMaterialLevel.NONE -> R.drawable.guide_material_none
+}
+
+/**
+ * 第 3 页：选材质。大图是**当前档位按住时的真实底栏**，点哪一档图就换成哪一档。
+ *
+ * 内容分块错峰上浮（标题 → 预览 → 两行选项 → 按钮），这样面板还在往上滑的时候
+ * 东西已经一块块落位，读起来是「面板推开历史页、内容自己铺开」。
+ */
+@Composable
+private fun MaterialPage(
+    selected: GlassMaterialLevel,
+    enabled: Boolean,
+    onSelect: (GlassMaterialLevel) -> Unit,
+    onNext: () -> Unit,
+) {
+    val contentP = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        contentP.animateTo(1f, tween(820, easing = FastOutSlowInEasing))
+    }
+
+    fun block(index: Int): Float =
+        ((contentP.value - index * 0.1f) / 0.44f).coerceIn(0f, 1f)
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.weight(1f))
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.graphicsLayer {
+                alpha = block(0)
+                translationY = (1f - block(0)) * 24f
+            },
+        ) {
+            Text(
+                "选一套界面材质",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = GuideInk,
+            )
+            Text(
+                "按上去就是它的样子 · 之后随时能换",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = GuideInk.copy(alpha = 0.62f),
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+
+        Box(
+            Modifier
+                .padding(horizontal = 12.dp)
+                .padding(top = 26.dp)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = block(1)
+                    translationY = (1f - block(1)) * 28f
+                },
+        ) {
+            GuidePreviewCard(selected)
+        }
+
+        Column(
+            Modifier
+                .padding(horizontal = 26.dp)
+                .padding(top = 20.dp)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MaterialOption(
+                    label = materialOptions[0].second,
+                    level = materialOptions[0].first,
+                    selected = selected,
+                    enabled = enabled,
+                    enter = block(2),
+                    onSelect = onSelect,
+                    modifier = Modifier.weight(1f),
+                )
+                MaterialOption(
+                    label = materialOptions[1].second,
+                    level = materialOptions[1].first,
+                    selected = selected,
+                    enabled = enabled,
+                    enter = block(2),
+                    onSelect = onSelect,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MaterialOption(
+                    label = materialOptions[2].second,
+                    level = materialOptions[2].first,
+                    selected = selected,
+                    enabled = enabled,
+                    enter = block(3),
+                    onSelect = onSelect,
+                    modifier = Modifier.weight(1f),
+                )
+                MaterialOption(
+                    label = materialOptions[3].second,
+                    level = materialOptions[3].first,
+                    selected = selected,
+                    enabled = enabled,
+                    enter = block(3),
+                    onSelect = onSelect,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        PageFooter(
+            lastPage = true,
+            enabled = enabled && contentP.value > 0.9f,
+            onClick = onNext,
+        )
+    }
+}
+
+/** 预览卡：白卡 + 当前档位的底栏实拍，切档时交叉淡入。 */
+@Composable
+private fun GuidePreviewCard(level: GlassMaterialLevel) {
+    Box(
+        Modifier
+            .shadow(
+                elevation = 30.dp,
+                shape = RoundedCornerShape(22.dp),
+                ambientColor = AuroraPurple.copy(alpha = 0.4f),
+                spotColor = AuroraPurple.copy(alpha = 0.4f),
+            )
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.White.copy(alpha = 0.85f))
+            .padding(8.dp),
+    ) {
+        Crossfade(
+            targetState = level,
+            animationSpec = tween(240, easing = FastOutSlowInEasing),
+            label = "guideMaterialPreview",
+        ) { current ->
+            Image(
+                painter = painterResource(materialPreviewRes(current)),
+                contentDescription = null,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp)),
+            )
+        }
+    }
+}
+
+/** 一颗材质选项：选中变白底蓝字加对勾，没选中是半透明白底。 */
+@Composable
+private fun MaterialOption(
+    label: String,
+    level: GlassMaterialLevel,
+    selected: GlassMaterialLevel,
+    enabled: Boolean,
+    enter: Float,
+    onSelect: (GlassMaterialLevel) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isSelected = level == selected
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        modifier
+            .height(56.dp)
+            .graphicsLayer {
+                alpha = enter
+                translationY = (1f - enter) * 20f
+            }
+            .clip(shape)
+            .background(
+                if (isSelected) Color.White.copy(alpha = 0.97f)
+                else Color.White.copy(alpha = 0.52f),
+            )
+            .clickable(enabled = enabled) { onSelect(level) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                label,
+                fontSize = 15.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (isSelected) iosBlue() else GuideInk.copy(alpha = 0.66f),
+            )
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = iosBlue(),
+                    modifier = Modifier
+                        .padding(start = 6.dp)
+                        .size(16.dp),
+                )
+            }
         }
     }
 }

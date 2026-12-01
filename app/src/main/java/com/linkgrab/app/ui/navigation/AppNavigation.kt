@@ -90,6 +90,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import com.haooz.softglass.GlassMaterialLevel
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.linkgrab.app.ui.glass.LinkGrabBottomBar
@@ -530,6 +531,8 @@ fun AppNavigation(
     // 这样它退场时缩下去，下面已经是活着的主界面（课程表 oobe 就是这么做的）。
     var guideVisible by remember { mutableStateOf(false) }
     var guideDecided by remember { mutableStateOf(false) }
+    // 引导最后一页要选材质，先读一下当前档位当默认选中
+    val currentMaterial by viewModel.material.collectAsState()
     // 主界面入场：引导在的时候先缩到 1.36、透明；引导开始退场时弹回 1。
     val mainEnterScale = remember { Animatable(1f) }
     val mainEnterAlpha = remember { Animatable(1f) }
@@ -839,6 +842,8 @@ fun AppNavigation(
             // 首启引导：盖在主界面之上的一层浮层（不是导航栈里的一页）
             if (guideVisible) {
                 GuideScreen(
+                    initialMaterial = currentMaterial ?: GlassMaterialLevel.SOFT,
+                    onMaterialSelected = { viewModel.setMaterial(it) },
                     onFinishStart = {
                         // 引导缩下去的同时，主界面从 1.36 弹回 1、淡入
                         pagerScope.launch {
