@@ -62,7 +62,7 @@
 - guide_shown 语义：key 不存在（首次安装）才显示。
 - **2→3 页（3.4.30 起）**：历史页 → 材质页走**第二次翻面**，和 1→2 页同一个 `FlipLayer`，源矩形取历史页那张截图卡的 `boundsInRoot()`（点击那一刻读），历史页用 `recede = flip2P` 交给它自己糊。3.4.29 的 `MaterialLayer`/`PanelShape`（面板从下方上浮）已删，不要加回来。
 - 材质页 = 四张实拍竖排 + 每张底下小字名字（3.4.30，用户否掉了「大预览图 + 2×2 文字选项」）。选中态 = 白底 + `iosBlue` 2dp 描边 + 名字变蓝加对勾。
-- 四张卡依次翻入：`contentP` 一条 1200ms **线性** tween，第 i 张 `(p - (0.18 + i*0.10)) / 0.42`，各自绕 Y 轴 `-88°→0`（`FastOutSlowIn` 缓动）+ alpha 跟进度 + scale 0.96→1，`cameraDistance = 90f * density`。线性主时钟才能在错峰时不改每张的缓动。
+- 四张卡依次翻入：`contentP` 一条 1400ms **线性** tween，第 i 张 `(p - (0.18 + i*0.10)) / 0.42`。**每张是双面翻牌**：正面白卡（居中写着材质名）`rotationY = -180f*p` + `alpha = if (p<=0.5) 1 else 0`，背面（实拍）`rotationY = -180f*(1+p)` + `alpha = if (p>0.5) 1 else 0`，两面共用 `aspectRatio(5.4f)` 保证 90° 交接严丝合缝。**必须两面分开画**：Compose 没有背面剔除，单层转过 90° 内容会镜像。透视 `cameraDistance = 110f * density`，翻到一半用 `-sin(pi*p)*5dp` 轻轻抬起。
 - 四档底栏截图在**首页按压态**下拍（用户指定的干净背景），裁成 1080×200 放 `drawable/`（`guide_material_{soft,liquid,frosted,none}.png`）；柔光/磨砂/无材质在纯灰底上肉眼几乎一样，只有液态能看出玻璃块 + 放大图标——想看出模糊差异得有内容压底栏。预热层里用 `size(1.dp)` 把四张图解码一次。
 - **验证动画的正确姿势**：`adb shell settings put global animator_duration_scale 10` 能把课程表这类 Compose 动画一起放慢（参考应用不能改代码，只能这样抓帧）；自己的包则临时把常量放大到 1500/4000ms。整屏 3D 合成时模拟器掉帧严重（1600ms 只落 2 帧），翻面要放到 4000ms 才够看；`screencap` 单次 0.5-1s 一样抓不住。
 
