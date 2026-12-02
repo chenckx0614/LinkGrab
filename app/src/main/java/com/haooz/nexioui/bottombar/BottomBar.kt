@@ -75,6 +75,7 @@ import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.shadow.Shadow
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.glass.BarFill
@@ -194,6 +195,12 @@ fun BottomBar(
         }
     }
     val surface: DrawScope.() -> Unit = remember(containerColor) { { drawRect(containerColor) } }
+    // 深色下这盏黑色外投影落在同样深的底色上，只会沿胶囊外圈糊出一层更黑的暗雾
+    //（用户反馈的「底栏外面一圈黑边」，滑到底部没有内容垫着时最明显）。浮起感在
+    // 深色底上本来也看不出来，深色干脆不挂；浅色保留库默认的柔和投影。
+    val barShadow: (() -> Shadow?)? = remember(isLightTheme) {
+        if (isLightTheme) ({ Shadow.Default }) else null
+    }
 
     val pillHighlight = remember(animationScope) {
         InteractiveHighlight(
@@ -315,6 +322,7 @@ fun BottomBar(
                     backdrop = backdrop,
                     shape = capsuleShape,
                     effects = pillEffects,
+                    shadow = barShadow,
                     onDrawSurface = if (glassEffectsOn && glassShaderOk) null else surface,
                 ),
         ) {
@@ -396,6 +404,7 @@ fun BottomBar(
                         backdrop = backdrop,
                         shape = capsuleShape,
                         effects = actionEffects,
+                        shadow = barShadow,
                         onDrawSurface = if (glassEffectsOn && glassShaderOk) null else surface,
                     )
                     .then(actionHighlight.gestureModifier)

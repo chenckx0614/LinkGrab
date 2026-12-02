@@ -29,6 +29,9 @@ data class UpdateLogItem(val version: String, val date: String, val changes: Lis
  * 一天里发好几个包时日志列表不再被版本号刷屏。
  */
 private val rawRecentLogs = listOf(
+    UpdateLogItem("3.4.40", "2026-12-02", listOf(
+        "修复深色模式下底栏外圈发黑",
+    )),
     UpdateLogItem("3.4.39", "2026-12-02", listOf(
         "修复切换页面后底栏偶尔丢失模糊的问题",
         "修复开启莫奈取色后底栏偶尔丢失模糊的问题",

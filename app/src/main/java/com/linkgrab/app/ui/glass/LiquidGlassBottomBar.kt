@@ -183,6 +183,11 @@ fun LiquidGlassBottomTabs(
     val edgeStrokeColor =
         if (isLightTheme) Color.White.copy(alpha = 0.5f)
         else Color.White.copy(alpha = 0.14f)
+    // 深色下不挂外投影：黑色阴影落在同样深的底色上，只会沿胶囊外圈糊出一层更黑的
+    // 暗雾（「底栏外面一圈黑边」，滑到页面底部没有内容垫着时最明显）。浅色保留。
+    val capsuleShadow: (() -> Shadow?)? = remember(isLightTheme) {
+        if (isLightTheme) ({ Shadow.Default }) else null
+    }
 
     val tabsBackdrop = rememberLayerBackdrop()
     val glassBackdrop = remember(backdrop) { GlassBackdropAsKyant(backdrop) }
@@ -294,6 +299,7 @@ fun LiquidGlassBottomTabs(
                         lens(24.dp.toPx(), 24.dp.toPx())
                     },
                     highlight = null,
+                    shadow = capsuleShadow,
                     layerBlock = {
                         val progress = dampedDragAnimation.pressProgress
                         val scale = lerp(1f, 1f + 16.dp.toPx() / size.width, progress)
