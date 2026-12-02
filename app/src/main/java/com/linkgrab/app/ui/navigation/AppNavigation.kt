@@ -58,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -611,14 +612,24 @@ fun AppNavigation(
         // off-screen, and without it the window background (white) shows
         // through as a flash between pages.
         Box(Modifier.fillMaxSize().background(iosBackground())) {
-            // 采样层只在「底栏真的在屏幕上」时才录制（v3.0.14）。
-            // 它存在的唯一理由是给底栏玻璃提供模糊采样源；推入的页面
-            // （结果页 / 工具页 / 游戏页）根本没有底栏，录制纯属白烧一次
-            // 全屏重绘。更关键的是 WebView 走 Chromium 的 functor 合成，
-            // 被录进 GraphicsLayer 后只拿得到一部分帧 —— 页面会出现大片
-            // 灰块/白块、图片和列表缺一半（同一页面用系统浏览器打开是完整的）。
-            // 所以非主标签页一律不进采样层，WebView 页面从此不再被录制。
-            val recordNavBackdrop = glassOn && !transitioning && onMainTabs
+            // 采样层的挂载与录制拆开控制（v3.4.39）：
+            // 之前是把 MainTabs 的 modifier 在「空」和 layerBackdrop 之间来回切
+            // （recordNavBackdrop = glassOn && !transitioning && onMainTabs）。节点一
+            // detach，LayerBackdropNode.onDetach() 就把 backdrop.layerCoordinates 清成
+            // null，底栏玻璃 drawBackdrop() 拿不到坐标直接 return —— 那一瞬底栏什么都
+            // 不画，就是「切页面 / 莫奈取色重组时底栏丢模糊」的来源。
+            // 现在照课程表的做法：除无材质档外**采样层常驻**，转场/详情页期间只停录制，
+            // 层里保留上一帧稳定画面（转场时底栏本来也是一团模糊，滞后无感），落定后
+            // 由 recordKey 变化补录一帧。
+            //
+            // 注意 recordKey 必须非 null：库里 recordKey == null 表示「每帧都录」，
+            // 只有给了稳定指纹才能跳过录制。mustRecord 用 remember 出的稳定 lambda
+            //（内部读 rememberUpdatedState），否则每次重组 equals 失败都会强制重录。
+            val canRecordNav by rememberUpdatedState(!transitioning && onMainTabs && glassOn)
+            val navMustRecord: () -> Boolean = remember { { canRecordNav } }
+            val navRecordKey = remember(transitioning, onMainTabs, glassOn) {
+                listOf(transitioning, onMainTabs, glassOn)
+            }
             // 主界面入场层：引导在场时缩到 1.36、透明，引导退场时弹回 1
             Box(
                 Modifier
@@ -642,7 +653,13 @@ fun AppNavigation(
                 Box(Modifier.fillMaxSize()) {
                 MainTabs(
                     viewModel = viewModel,
-                    modifier = if (recordNavBackdrop) Modifier.layerBackdrop(liquidBackdrop) else Modifier,
+                    modifier = if (glassOn) {
+                        Modifier.layerBackdrop(
+                            backdrop = liquidBackdrop,
+                            recordKey = navRecordKey,
+                            mustRecord = navMustRecord,
+                        )
+                    } else Modifier,
                     pagerState = mainPagerState,
                     initialShareText = initialShareText,
                     onNavigateToHistory = {
