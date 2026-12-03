@@ -231,8 +231,6 @@ fun ResultScreen(
                 vibrateDevice(context)
                 justSaved = true
                 viewModel.resetDownloadState()
-                kotlinx.coroutines.delay(1400)
-                justSaved = false
             }
             is DownloadState.Error -> {
                 Toast.makeText(context, "保存失败: ${state.message}", Toast.LENGTH_SHORT).show()
@@ -240,6 +238,14 @@ fun ResultScreen(
             }
             is DownloadState.Downloading -> justSaved = false
             else -> {}
+        }
+    }
+    // 「已保存」的回落必须挂在自己的 key 上：上面那个 effect 被 resetDownloadState()
+    // 触发的状态变化重启时会把里面的 delay 一起取消，按钮就永久停在「已保存」。
+    LaunchedEffect(justSaved) {
+        if (justSaved) {
+            kotlinx.coroutines.delay(1400)
+            justSaved = false
         }
     }
 

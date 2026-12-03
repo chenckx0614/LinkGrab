@@ -21,6 +21,9 @@ class SettingsRepository(private val context: Context) {
         private val MONET_KEY = intPreferencesKey("monet_color")
         private val LIVE_UPDATES_KEY = intPreferencesKey("live_updates")
         private val GUIDE_SHOWN_KEY = intPreferencesKey("guide_shown")
+        /** 已看过的引导页版本号（40 = 4.0 这套四页引导）。 */
+        private val GUIDE_VERSION_KEY = intPreferencesKey("guide_version")
+        private const val GUIDE_VERSION = 40
         private val AUTO_CHECK_UPDATE_KEY = intPreferencesKey("auto_check_update")
         private val UPDATE_REMINDER_KEY = intPreferencesKey("update_reminder")
         private val DOWNLOAD_SOURCE_KEY = stringPreferencesKey("download_source")
@@ -54,11 +57,14 @@ class SettingsRepository(private val context: Context) {
     }
 
     /**
-     * 引导页（欢迎页）只在**第一次安装**时展示：本地没有任何记录（key 不存在）
-     * 视为全新安装；看过一次就写入 1，之后升级、重装数据保留都不再出现。
+     * 引导页按「版本」判断要不要弹，而不是只判断首次安装：
+     * 全新安装（没有任何记录）要弹；从 3.x 升上来的老用户也要再弹一次 4.0 这套引导。
+     * 旧版本只记了「看过」（guide_shown = 1），没有版本号，统一当作「看过 3.x」。
      */
     val guideNeeded: Flow<Boolean> = context.dataStore.data.map { preferences ->
-        preferences[GUIDE_SHOWN_KEY] == null
+        val seenVersion = preferences[GUIDE_VERSION_KEY]
+            ?: if (preferences[GUIDE_SHOWN_KEY] != null) GUIDE_VERSION - 1 else 0
+        seenVersion < GUIDE_VERSION
     }
 
 
@@ -116,7 +122,8 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setGuideShown() {
         context.dataStore.edit { preferences ->
-            preferences[GUIDE_SHOWN_KEY] = 1 // 看过欢迎页
+            preferences[GUIDE_SHOWN_KEY] = 1 // 兼容旧键
+            preferences[GUIDE_VERSION_KEY] = GUIDE_VERSION
         }
     }
 

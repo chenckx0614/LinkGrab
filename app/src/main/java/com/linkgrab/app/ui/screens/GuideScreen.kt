@@ -48,7 +48,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +93,7 @@ import com.haooz.softglass.GlassMaterialLevel
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.linkgrab.app.R
 import com.linkgrab.app.ui.theme.iosBlue
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -181,8 +181,8 @@ private const val FLIP_DIP_RATIO = 0.25f
 /** 材质页压在历史页上时，历史页的模糊（dp）。 */
 private const val FLIP2_BACKDROP_BLUR_DP = 7f
 
-/** 材质卡宽高比（裁出来的底栏胶囊 696×147），盒子按它定高，图正好铺满。 */
-private const val MATERIAL_CARD_ASPECT = 696f / 147f
+/** 材质卡宽高比（裁出来的底栏胶囊 704×151），盒子按它定高，图正好铺满。 */
+private const val MATERIAL_CARD_ASPECT = 704f / 151f
 
 /** 内容淡入在形变 40% 处结束。 */
 private const val CONTENT_FADE_END = 0.4f
@@ -194,7 +194,11 @@ private const val MORPH_END_CORNER_DP = 36f
  * 回程末尾整层淡出的起点：圆缩到按钮大小时直接卸载，会「啪」地换成白色按钮，
  * 淡一下把这个交接抹平。
  */
-private const val MORPH_TAIL_FADE = 0.045f
+private const val MORPH_TAIL_FADE = 0.09f
+
+/** 回程末尾页面内容提前退干净的区域：否则按钮周围会浮出一张缩小的小卡片。 */
+private const val CONTENT_TAIL_START = 0.05f
+private const val CONTENT_TAIL_END = 0.30f
 
 /** 收尾时长：整层缩到 0.8、模糊、淡出，露出主界面。 */
 private const val FINISH_MILLIS = 360
@@ -207,6 +211,18 @@ private const val FINISH_BLUR_DP = 8f
 
 /** 内容透明度：40% 进度时完全上屏。 */
 private fun morphFade(p: Float): Float = (p / CONTENT_FADE_END).coerceIn(0f, 1f)
+
+/**
+ * 页面内容的实际透明度。
+ *
+ * 内容在形变 5%→30% 这一段淡入淡出（比整页铺满早一截收干净）。收尾时圆已经缩到
+ * 按钮大小，里面那张缩小的小卡片会从按钮四周露出来，看着像「按钮上闪了一下白卡」，
+ * 所以在圆变小之前就让内容先退掉，最后只剩一个逐渐淡出的圆，跟按钮交接得干净。
+ */
+private fun morphContentAlpha(p: Float): Float {
+    val t = ((p - CONTENT_TAIL_START) / (CONTENT_TAIL_END - CONTENT_TAIL_START)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
 
 /** 展开相位：smoothstep。卡片宽高、圆角、中心位移都读它，三者始终咬合。 */
 private fun flipGrow(p: Float): Float {
@@ -235,10 +251,14 @@ fun GuideScreen(
     onFinished: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
+    // 用户想去哪一页：点击那一刻就写，动画从当前进度追过去（中途再点可以反悔）
+    var navTarget by remember { mutableIntStateOf(0) }
+    // 已经落定的页：决定下层哪些层还挂着（回程动画跑完才降级）
     var page by remember { mutableIntStateOf(0) }
+    // 渲染用页 = 两者取大：去程要先挂上新层，回程要等旧层退干净再卸
+    val renderPage = maxOf(page, navTarget)
 
     // 材质页当前选中的档位（点了立刻生效，主界面就在这层下面）
     var materialChoice by remember { mutableStateOf(initialMaterial) }
@@ -301,7 +321,7 @@ fun GuideScreen(
     // 等欢迎页入场稳定后再预热，别和入场动画抢帧
     LaunchedEffect(Unit) {
         delay(700)
-        if (page == 0) {
+        if (renderPage == 0) {
             val c = arrowCoords?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
             if (c.width > 1f) {
                 warmCard = c
@@ -332,129 +352,108 @@ fun GuideScreen(
         }
     }
 
-    // 翻页途中不接受新的翻页：两条动画同时跑会把 progress 从中间拽回去
+    // 翻页动画由一个「目标页」驱动，而不是点一次锁一次：
+    // 动画途中改目标，[LaunchedEffect] 会取消上一条协程、从当前进度接着走，
+    // 所以去程点返回能立刻倒回来，回程点前进也能立刻再翻出去。
     var navigating by remember { mutableStateOf(false) }
 
     fun goNext() {
-        if (finishing || navigating) return
+        if (finishing) return
         haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-        when (page) {
-            0 -> {
-                // 源矩形取点击这一刻的坐标：此时页面没有任何缩放/位移
-                buttonRect = arrowCoords
+        if (navTarget >= 3) {
+            // 先让主界面开始弹入，再把自己收进屏幕里
+            onFinishStart()
+            finishing = true
+            return
+        }
+        // 源矩形取点击这一刻的坐标。动画途中不重取：此时卡片正带着缩放/位移，
+        // 取到的会是个缩小的框；而且中途接着走用的还是同一张卡。
+        if (!navigating) {
+            when (navTarget) {
+                0 -> buttonRect = arrowCoords
                     ?.takeIf { it.isAttached }
                     ?.boundsInRoot()
                     ?: Rect.Zero
-                page = 1
-                navigating = true
-                scope.launch {
-                    morphP.snapTo(0f)
-                    morphTy.snapTo(0f)
-                    val a = launch {
-                        morphP.animateTo(1f, tween(MORPH_OPEN_MILLIS, easing = MorphOpenEasing))
-                    }
-                    val b = launch {
-                        morphTy.animateTo(1f, tween(MORPH_TRANS_MILLIS, easing = MorphTransEasing))
-                    }
-                    a.join()
-                    b.join()
-                    navigating = false
-                }
-            }
 
-            1 -> {
-                flipCard = parseCoords
+                1 -> flipCard = parseCoords
                     ?.takeIf { it.isAttached }
                     ?.boundsInRoot()
                     ?: Rect.Zero
-                page = 2
-                flipReversing = false
-                navigating = true
-                scope.launch {
-                    flipP.snapTo(0f)
-                    flipP.animateTo(1f, tween(FLIP_MILLIS, easing = FastOutSlowInEasing))
-                    navigating = false
-                }
-            }
 
-            2 -> {
-                // 源矩形同样取点击这一刻的坐标：历史页此刻没有任何缩放
-                flip2Card = historyCoords
+                2 -> flip2Card = historyCoords
                     ?.takeIf { it.isAttached }
                     ?.boundsInRoot()
                     ?: Rect.Zero
-                page = 3
-                flip2Reversing = false
-                navigating = true
-                scope.launch {
-                    flip2P.snapTo(0f)
-                    flip2P.animateTo(1f, tween(FLIP_MILLIS, easing = FastOutSlowInEasing))
-                    navigating = false
-                }
-            }
-
-            else -> {
-                // 先让主界面开始弹入，再把自己收进屏幕里
-                onFinishStart()
-                finishing = true
             }
         }
+        navTarget += 1
     }
 
     /**
      * 返回上一页：把去程那条动画倒着播一遍。
      *
-     * 翻面回退时页面状态（[page]）先不动，让 [FlipLayer] 自己从整页缩回卡片；
+     * 页状态（[page]）要等动画跑完才降级，让 [FlipLayer] 自己从整页缩回卡片；
      * 落定那一刻背面已经换回正面，与解析页上那张卡完全重合，此时再切页不会跳。
+     * 动画途中按下同样有效——直接改目标，动画从当前位置掉头。
      */
     fun goBack() {
-        if (finishing || navigating) return
-        if (page == 0) return
+        if (finishing || navTarget <= 0) return
         haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-        navigating = true
-        when (page) {
-            3 -> {
-                // 和第一次翻面一样：落定那一刻正反面已经重合，此时再切页不跳
-                flip2Reversing = true
-                scope.launch {
-                    flip2P.animateTo(0f, tween(FLIP_MILLIS, easing = FastOutSlowInEasing))
-                    page = 2
-                    flip2Reversing = false
-                    navigating = false
-                }
-            }
-
-            2 -> {
-                flipReversing = true
-                scope.launch {
-                    flipP.animateTo(0f, tween(FLIP_MILLIS, easing = FastOutSlowInEasing))
-                    page = 1
-                    flipReversing = false
-                    navigating = false
-                }
-            }
-
-            else -> {
-                scope.launch {
-                    // 回程用对称曲线：去程那条「先快后慢」倒过来会一瞬塌掉、
-                    // 再慢慢挪回按钮，读起来像卡住
-                    val a = launch {
-                        morphP.animateTo(0f, tween(MORPH_OPEN_MILLIS, easing = FastOutSlowInEasing))
-                    }
-                    val b = launch {
-                        morphTy.animateTo(0f, tween(MORPH_TRANS_MILLIS, easing = FastOutSlowInEasing))
-                    }
-                    a.join()
-                    b.join()
-                    page = 0
-                    navigating = false
-                }
-            }
-        }
+        navTarget -= 1
     }
 
-    // 第二、三页支持返回上一页（系统返回手势 / 返回键）
-    BackHandler(enabled = page > 0 && !finishing) { goBack() }
+    LaunchedEffect(navTarget) {
+        val target = navTarget
+        navigating = true
+        // 翻面在往回退时，原卡片要先藏起来：飞回来的那张在落定前一直比它偏一点，
+        // 两张一起显示会看出「图片下面还压着一张」。按进度判断方向而不是按页号——
+        // 去程半路被打断时页号还没变，但翻面已经在往回走了。
+        val flipTo = if (target >= 2) 1f else 0f
+        val flip2To = if (target >= 3) 1f else 0f
+        flipReversing = flipTo < flipP.value
+        flip2Reversing = flip2To < flip2P.value
+        coroutineScope {
+            val morphTo = if (target >= 1) 1f else 0f
+            if (morphP.value != morphTo) {
+                val forward = morphTo > morphP.value
+                launch {
+                    morphP.animateTo(
+                        morphTo,
+                        tween(
+                            MORPH_OPEN_MILLIS,
+                            // 去程「先快后慢」；回程倒放会一瞬塌掉再慢慢挪，改用对称曲线
+                            easing = if (forward) MorphOpenEasing else FastOutSlowInEasing,
+                        ),
+                    )
+                }
+            }
+            if (morphTy.value != morphTo) {
+                val forward = morphTo > morphTy.value
+                launch {
+                    morphTy.animateTo(
+                        morphTo,
+                        tween(
+                            MORPH_TRANS_MILLIS,
+                            easing = if (forward) MorphTransEasing else FastOutSlowInEasing,
+                        ),
+                    )
+                }
+            }
+            if (flipP.value != flipTo) {
+                launch { flipP.animateTo(flipTo, tween(FLIP_MILLIS, easing = FastOutSlowInEasing)) }
+            }
+            if (flip2P.value != flip2To) {
+                launch { flip2P.animateTo(flip2To, tween(FLIP_MILLIS, easing = FastOutSlowInEasing)) }
+            }
+        }
+        page = target
+        flipReversing = false
+        flip2Reversing = false
+        navigating = false
+    }
+
+    // 非首页都支持返回上一页（系统返回手势 / 返回键），动画途中也能打断
+    BackHandler(enabled = (page > 0 || navTarget > 0) && !finishing) { goBack() }
 
     // ---- 流动渐变：三个色团各自以不同周期缓慢游走（只在绘制阶段读，不触发重组） ----
     val aurora = rememberInfiniteTransition(label = "aurora")
@@ -547,7 +546,7 @@ fun GuideScreen(
                     bigScale = bigScale.value,
                     bigAlpha = bigAlpha.value,
                     footerProgress = titleProgress.value,
-                    arrowAlpha = if (page >= 1) 0f else 1f,
+                    arrowAlpha = if (renderPage >= 1) 0f else 1f,
                     onButtonCoords = { arrowCoords = it },
                     onNext = { goNext() },
                 )
@@ -556,7 +555,7 @@ fun GuideScreen(
             // ---- 预热层：用 0.4% 的不透明度把后两页按真实尺寸画一帧 ----
             // 位图解码、字体排版、裁切路径、模糊着色器都会在这一帧里建好，
             // 点「下一步」时第一帧就不会卡一下。只在欢迎页停留时跑，用户看不见。
-            if (warming && page == 0 && warmCard.width > 1f) {
+            if (warming && renderPage == 0 && warmCard.width > 1f) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -617,14 +616,14 @@ fun GuideScreen(
             }
 
             // ---- 解析页：住在形变层里，从按钮长成整页；翻面时退到后面当背景 ----
-            if (page >= 1) {
+            if (renderPage >= 1) {
                 MorphLayer(
                     card = buttonRect,
                     screenW = screenW,
                     screenH = screenH,
                     morphP = { morphP.value },
                     morphTy = { morphTy.value },
-                    recede = { if (page >= 2) flipP.value else 0f },
+                    recede = { if (renderPage >= 2) flipP.value else 0f },
                     blurPx = morphBlurPx,
                     t1 = { t1.value },
                     t2 = { t2.value },
@@ -649,7 +648,7 @@ fun GuideScreen(
             }
 
             // ---- 历史页：从翻转的卡片背面转进来；翻去材质页时退到后面糊掉 ----
-            if (page >= 2) {
+            if (renderPage >= 2) {
                 FlipLayer(
                     progress = { flipP.value },
                     card = flipCard,
@@ -683,7 +682,7 @@ fun GuideScreen(
             }
 
             // ---- 材质页：再翻一次面，落定后四张实拍依次转正 ----
-            if (page >= 3) {
+            if (renderPage >= 3) {
                 FlipLayer(
                     progress = { flip2P.value },
                     card = flip2Card,
@@ -713,7 +712,7 @@ fun GuideScreen(
             }
 
             // ---- 源图快照：那颗圆形按钮跟着页面顶边走，边放大边淡出 ----
-            if (page >= 1) {
+            if (renderPage >= 1) {
                 SourceButtonSnapshot(
                     card = buttonRect,
                     screenW = screenW,
@@ -851,7 +850,7 @@ private fun MorphLayer(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = morphFade(morphP()) },
+                    .graphicsLayer { alpha = morphContentAlpha(morphP()) },
             ) {
                 content()
             }
