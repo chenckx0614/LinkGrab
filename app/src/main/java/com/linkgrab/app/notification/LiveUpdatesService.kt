@@ -53,6 +53,15 @@ class LiveUpdatesService : Service() {
         getSystemService(NOTIFICATION_SERVICE) as NotificationManager
     }
 
+    // 本轮通知的创建时间：实时通知必须固定 when，否则每次刷新时间戳都会重置，
+    // Android 16 的 Live Update 胶囊会跟着一跳一跳（视觉上的「闪烁」）。
+    private var startedAt = 0L
+
+    // 上一次真正下发出去的内容快照。进度回调即使做了节流，也可能出现
+    // 「文案没变、百分比没变」的重复指令；每一条都 startForeground 会把
+    // 通知反复重建（状态栏胶囊跟着重新展开），所以内容不变直接跳过。
+    private var lastSnapshot: String? = null
+
     // finish 的延迟停止句柄：finish 后 2 秒内如果新一轮任务 START/UPDATE 到来，
     // 必须先撤掉旧定时器，否则它会把刚显示的新通知砍掉（通知「闪没」）。
     private val mainHandler by lazy { android.os.Handler(mainLooper) }
@@ -83,6 +92,8 @@ class LiveUpdatesService : Service() {
                 val progress = intent.getIntExtra(EXTRA_PROGRESS, 0)
                 val maxProgress = intent.getIntExtra(EXTRA_MAX_PROGRESS, 100)
                 val indeterminate = intent.getBooleanExtra(EXTRA_INDETERMINATE, false)
+                startedAt = System.currentTimeMillis()
+                lastSnapshot = snapshotKey(title, content, progress, maxProgress, indeterminate)
                 startLiveUpdate(title, content, progress, maxProgress, indeterminate)
             }
             ACTION_UPDATE -> {
@@ -91,19 +102,30 @@ class LiveUpdatesService : Service() {
                 val progress = intent.getIntExtra(EXTRA_PROGRESS, 0)
                 val maxProgress = intent.getIntExtra(EXTRA_MAX_PROGRESS, 100)
                 val indeterminate = intent.getBooleanExtra(EXTRA_INDETERMINATE, false)
+                val key = snapshotKey(title, content, progress, maxProgress, indeterminate)
+                if (key == lastSnapshot) {
+                    // 内容和进度都没变：不重建通知，否则状态栏会被高频刷新成「频闪」
+                    return START_NOT_STICKY
+                }
+                lastSnapshot = key
                 updateLiveUpdate(title, content, progress, maxProgress, indeterminate)
             }
             ACTION_FINISH -> {
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: "LinkGrab"
                 val content = intent.getStringExtra(EXTRA_CONTENT) ?: "完成"
+                lastSnapshot = null
                 finishLiveUpdate(title, content)
             }
             ACTION_STOP -> {
                 Log.d(TAG, "Stopping service")
                 mainHandler.removeCallbacks(finishRunnable)
+                lastSnapshot = null
                 notificationManager.cancel(NOTIFICATION_ID) // 兜底：确保通知一定被移除
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
+                // 「取消」不能只把通知收走：下载还在跑，下一条进度又会把服务拉起来、
+                // 通知重新弹一次 —— 用户看到的就是「划掉又冒出来」。
+                LiveUpdateCancelBus.request()
             }
         }
         return START_NOT_STICKY
@@ -205,6 +227,15 @@ class LiveUpdatesService : Service() {
 
     // ==================== Build Notification ====================
 
+    /** 去重用的内容指纹：任一字段变化才值得重建通知。 */
+    private fun snapshotKey(
+        title: String,
+        content: String,
+        progress: Int,
+        maxProgress: Int,
+        indeterminate: Boolean,
+    ) = "$title|$content|$progress|$maxProgress|$indeterminate"
+
     private fun buildNotification(
         title: String,
         content: String,
@@ -214,6 +245,8 @@ class LiveUpdatesService : Service() {
     ): Notification {
         val pendingIntent = createPendingIntent()
         val cancelPendingIntent = createCancelPendingIntent()
+        // 时间戳全程固定在本轮任务开始的时刻，不随每次刷新重置
+        val whenTime = if (startedAt > 0L) startedAt else System.currentTimeMillis()
 
         return if (Build.VERSION.SDK_INT >= 36) {
             // ===== Android 16+ Live Updates =====
@@ -230,7 +263,7 @@ class LiveUpdatesService : Service() {
                 .setOngoing(true)
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .setOnlyAlertOnce(true)
-                .setWhen(System.currentTimeMillis())
+                .setWhen(whenTime)
                 .setShowWhen(true)
                 .setRequestPromotedOngoing(true)
                 .setShortCriticalText(if (indeterminate) "处理中" else "$progress%")
@@ -254,7 +287,7 @@ class LiveUpdatesService : Service() {
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setOngoing(true)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-                .setWhen(System.currentTimeMillis())
+                .setWhen(whenTime)
                 .setShowWhen(true)
                 .addAction(R.drawable.ic_notification, "取消", cancelPendingIntent)
                 .apply {

@@ -181,8 +181,8 @@ private const val FLIP_DIP_RATIO = 0.25f
 /** 材质页压在历史页上时，历史页的模糊（dp）。 */
 private const val FLIP2_BACKDROP_BLUR_DP = 7f
 
-/** 材质卡宽高比（裁出来的底栏胶囊 696×140），盒子按它定高，图正好铺满。 */
-private const val MATERIAL_CARD_ASPECT = 696f / 140f
+/** 材质卡宽高比（裁出来的底栏胶囊 696×147），盒子按它定高，图正好铺满。 */
+private const val MATERIAL_CARD_ASPECT = 696f / 147f
 
 /** 内容淡入在形变 40% 处结束。 */
 private const val CONTENT_FADE_END = 0.4f

@@ -21,6 +21,7 @@ import com.linkgrab.app.data.model.Platform
 import com.linkgrab.app.data.repository.ParseRepository
 import com.linkgrab.app.data.repository.SettingsRepository
 import androidx.core.app.NotificationCompat
+import com.linkgrab.app.notification.LiveUpdateCancelBus
 import com.linkgrab.app.notification.LiveUpdatesHelper
 import com.linkgrab.app.update.UpdateChecker
 import com.linkgrab.app.update.UpdateDownloader
@@ -51,6 +52,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val parseRepository = ParseRepository(application)
     private val settingsRepository = SettingsRepository(application)
     val liveUpdatesHelper = LiveUpdatesHelper(application)
+
+    // ---- 实时通知状态（下载批次维度）----
+    /** 本轮是否真的起过实时通知；起了就必须收尾，否则 ongoing 通知永远挂在状态栏。 */
+    @Volatile private var liveUpdateStarted = false
+    /** 用户在通知上点了「取消」：本批下载已中止，收尾时不要再弹一条完成通知。 */
+    @Volatile private var liveUpdateCanceled = false
+    /** 上一次下发的百分比；进度没变化就不重复刷新通知。 */
+    @Volatile private var lastLiveUpdatePercent = -1
     private val historyRepository = HistoryRepository(application)
     private val downloadTaskStore = com.linkgrab.app.data.download.DownloadTaskStore(application)
 
@@ -233,6 +242,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             settingsRepository.liveUpdatesEnabled.collect { _liveUpdatesEnabled.value = it }
+        }
+        // 通知上的「取消」→ 真正中止本批下载。只收通知不中止任务的话，
+        // 下一条进度会把前台服务重新拉起来，通知「划掉又冒出来」。
+        viewModelScope.launch {
+            LiveUpdateCancelBus.requests.collect { cancelActiveDownloads() }
         }
         viewModelScope.launch {
             settingsRepository.autoCheckUpdate.collect { _autoCheckUpdate.value = it }
@@ -697,6 +711,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             _downloadState.value = DownloadState.Downloading(0)
             if (_liveUpdatesEnabled.value) {
+                liveUpdateStarted = true
+                liveUpdateCanceled = false
+                lastLiveUpdatePercent = -1
                 liveUpdatesHelper.startProgress(title = "LinkGrab", content = "准备下载...", indeterminate = true)
             }
 
@@ -740,10 +757,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _downloadState.value = DownloadState.Error("$pausedCount 个任务已暂停，可在下载管理继续")
                 }
                 else -> {
-                    _downloadState.value = DownloadState.Error(firstError ?: "Download failed")
-                    showDownloadCompleteNotification(context, "下载失败: $firstError", isVideo = isVideoBatch)
+                    if (liveUpdateCanceled) {
+                        // 用户是从通知上点了「取消」，别在结果页再报一次「下载失败」
+                        _downloadState.value = DownloadState.Idle
+                    } else {
+                        _downloadState.value = DownloadState.Error(firstError ?: "Download failed")
+                        showDownloadCompleteNotification(context, "下载失败: $firstError", isVideo = isVideoBatch)
+                    }
                 }
             }
+
+            // 实时通知必须收尾：ongoing 通知不撤就永远挂在状态栏，用户还划不掉。
+            // 用户自己点过「取消」的批次就不要再弹一条回来。
+            if (liveUpdateStarted && !liveUpdateCanceled) {
+                val doneText = when {
+                    succeeded == total -> if (total > 1) "已保存 $total 个${noun}文件" else "${noun}保存成功"
+                    succeeded > 0 -> "已保存 $succeeded/$total 个${noun}文件"
+                    pausedCount > 0 && succeeded == 0 -> "$pausedCount 个任务已暂停"
+                    else -> "下载失败"
+                }
+                liveUpdatesHelper.finish(title = "LinkGrab", content = doneText)
+            }
+            liveUpdateStarted = false
+            liveUpdateCanceled = false
+            lastLiveUpdatePercent = -1
         }
     }
 
@@ -799,6 +836,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch { runDownloadTask(context, id, fileIndex = 0, fileTotal = 1) }
+    }
+
+    /** 通知栏「取消」：把本批还在排队/下着的任务全部标取消。 */
+    private suspend fun cancelActiveDownloads() {
+        liveUpdateCanceled = true
+        val active = taskMutex.withLock {
+            _downloadTasks.value.filter {
+                it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading
+            }
+        }
+        active.forEach { cancelFlags.add(it.id) }
     }
 
     fun cancelTask(context: Context, id: Long) {
@@ -1018,7 +1066,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val fileFraction = if (contentLength > 0) (bytes.toDouble() / contentLength).coerceIn(0.0, 1.0) else 0.0
         val progress = ((fileIndex + fileFraction) * 100 / fileTotal).toInt().coerceIn(0, 99)
         _downloadState.value = DownloadState.Downloading(progress)
-        if (_liveUpdatesEnabled.value) {
+        // 百分比没变就不下发：通知每重建一次，状态栏那条都会重新刷新一遍，
+        // 高频重建看起来就是「一直在闪」。
+        if (_liveUpdatesEnabled.value && progress != lastLiveUpdatePercent) {
+            lastLiveUpdatePercent = progress
             liveUpdatesHelper.updateProgress(
                 title = "LinkGrab",
                 content = "$label: $progress%",

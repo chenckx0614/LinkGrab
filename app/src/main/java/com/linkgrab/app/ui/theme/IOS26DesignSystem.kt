@@ -350,7 +350,10 @@ fun IOS26OutlinedButton(
     val haptic = LocalHapticFeedback.current
     val interactiveHighlight = remember(animationScope) { InteractiveHighlight(animationScope) }
     val interactionSource = remember { MutableInteractionSource() }
-    val glass = iosGlass()
+    // 次要按钮要有可见的「框」：卡片是 surface（浅色纯白 / 深色 #242424），
+    // 按钮再用 surface 就等于没有底，只剩文字。这里压一层 surfaceVariant
+    // （浅色 #ECECEC / 深色 #333333），和课程表的 FlatTextButton 一个思路。
+    val fill = MaterialTheme.colorScheme.surfaceVariant
     val shape = ContinuousRoundedRectangle(16.dp)
     Box(
         modifier = modifier
@@ -371,7 +374,7 @@ fun IOS26OutlinedButton(
                 translationY = drag.translationY
             }
             .clip(shape)
-            .background(glass)
+            .background(fill)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
