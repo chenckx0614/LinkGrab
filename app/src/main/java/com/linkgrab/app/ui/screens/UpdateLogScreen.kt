@@ -29,7 +29,8 @@ data class UpdateLogItem(val version: String, val date: String, val changes: Lis
  * 一天里发好几个包时日志列表不再被版本号刷屏。
  */
 private val rawRecentLogs = listOf(
-    UpdateLogItem("4.0.1", "2026-12-06", listOf(
+    UpdateLogItem("4.0.2", "2026-12-06", listOf(
+        "删除确认、更新提示等弹窗改成从底部滑上来，和底栏同一种玻璃",
         "在「关于应用」里可以直接扫码加入微信群反馈",
         "修复设置页彩色图标不显示",
     )),

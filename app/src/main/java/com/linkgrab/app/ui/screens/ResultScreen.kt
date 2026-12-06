@@ -18,6 +18,7 @@ import com.linkgrab.app.ui.glass.GlassBlurBand
 import com.linkgrab.app.ui.glass.LinkGrabGlass
 import com.linkgrab.app.ui.glass.GlassSize
 import com.linkgrab.app.ui.glass.rememberGlassBlurPx
+import com.linkgrab.app.ui.glass.rememberLastNonNull
 import com.linkgrab.app.ui.glass.rememberGlassStyle
 import com.linkgrab.app.ui.glass.softGlass
 import com.linkgrab.app.ui.designsystem.softGlassDockInset
@@ -454,9 +455,13 @@ fun ResultScreen(
             },
         )
     }
-    pendingLiveSave?.let { indices ->
-        result?.let { media ->
+    // 弹窗常驻：pendingLiveSave 置 null 后仍要撑住内容把退场动画播完
+    val liveSaveIndices = rememberLastNonNull(pendingLiveSave)
+    val liveSaveMedia = rememberLastNonNull(result)
+    liveSaveIndices?.let { indices ->
+        liveSaveMedia?.let { media ->
             LivePhotoSaveDialog(
+                show = pendingLiveSave != null,
                 count = indices.count { media.livePhotoCandidates(it).isNotEmpty() },
                 onDismiss = { pendingLiveSave = null },
                 onSave = { motion ->

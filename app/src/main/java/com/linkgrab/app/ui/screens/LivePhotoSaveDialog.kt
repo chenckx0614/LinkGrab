@@ -19,8 +19,13 @@ import com.linkgrab.app.ui.theme.iosLabel
 import com.linkgrab.app.ui.theme.iosSecondaryLabel
 
 @Composable
-internal fun LivePhotoSaveDialog(count: Int, onDismiss: () -> Unit, onSave: (Boolean) -> Unit) {
-    IOS26GlassDialog(onDismissRequest = onDismiss) {
+internal fun LivePhotoSaveDialog(
+    show: Boolean,
+    count: Int,
+    onDismiss: () -> Unit,
+    onSave: (Boolean) -> Unit,
+) {
+    IOS26GlassDialog(show = show, onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("保存 $count 张实况", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = iosLabel())

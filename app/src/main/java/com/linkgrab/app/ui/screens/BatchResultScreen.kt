@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.crossfade
 import com.linkgrab.app.data.model.MediaType
+import com.linkgrab.app.ui.glass.rememberLastNonNull
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.icon.extended.Photos
@@ -94,8 +95,11 @@ fun BatchResultScreen(viewModel: MainViewModel, onBack: () -> Unit) {
         onBack()
     }
 
-    pendingSave?.let { entries ->
+    // 弹窗常驻：pendingSave 置 null 后仍要撑住内容把退场动画播完
+    val saveEntriesShown = rememberLastNonNull(pendingSave)
+    saveEntriesShown?.let { entries ->
         LivePhotoSaveDialog(
+            show = pendingSave != null,
             count = entries.sumOf { it.result?.livePhotos?.size ?: 0 },
             onDismiss = { pendingSave = null },
             onSave = { motion -> pendingSave = null; saveEntries(entries, motion) },

@@ -117,8 +117,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogWindowProvider
 import android.view.WindowManager
 import kotlin.math.roundToInt
 import coil3.compose.AsyncImage
@@ -147,6 +145,7 @@ import com.linkgrab.app.ui.glass.GlassDialogSecondaryButton
 import com.linkgrab.app.ui.glass.IOS26GlassDialog
 import com.linkgrab.app.ui.glass.MenuIcon
 import com.linkgrab.app.ui.glass.NexioMenu
+import com.linkgrab.app.ui.glass.rememberLastNonNull
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.iconbutton.IconButton
 import com.linkgrab.app.ui.theme.IOS26HeaderHeight
@@ -473,8 +472,11 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
         }
     }
 
-    pendingDelete?.let { items ->
+    // 弹窗常驻：pendingDelete 置 null 后还要靠最后一次的条目把退场动画播完
+    val deleteTarget = rememberLastNonNull(pendingDelete)
+    deleteTarget?.let { items ->
         IOSDeleteConfirmDialog(
+            show = pendingDelete != null,
             count = items.size,
             sampleTitle = items.firstOrNull()?.title.orEmpty(),
             onConfirm = {
@@ -644,17 +646,18 @@ private fun HistoryCard(
 }
 
 /**
- * 删除确认弹窗：液态玻璃版，复用 [IOS26GlassDialog] 外壳（窗口模糊与玻璃面板
+ * 删除确认弹窗：复用 [IOS26GlassDialog] 外壳（底部弹层 + 四档玻璃材质
  * 由外壳统一处理，这里只负责内容）。
  */
 @Composable
 private fun IOSDeleteConfirmDialog(
+    show: Boolean,
     count: Int,
     sampleTitle: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    IOS26GlassDialog(onDismissRequest = onDismiss) {
+    IOS26GlassDialog(show = show, onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
                 .size(56.dp)

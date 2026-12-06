@@ -1,9 +1,7 @@
 package com.linkgrab.app.ui.glass
 
-import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,10 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -27,46 +21,34 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.MaterialTheme
 import com.linkgrab.app.ui.theme.LocalCourseTableStyle
 import com.linkgrab.app.ui.theme.IOSCornerSmall
 import com.linkgrab.app.ui.theme.IOSGreen
 import com.linkgrab.app.ui.theme.iosBlue
 import com.linkgrab.app.ui.theme.iosError
-import com.linkgrab.app.ui.theme.iosGlass
 import com.linkgrab.app.ui.theme.iosLabel
 import com.linkgrab.app.ui.theme.iosSecondaryLabel
-import com.linkgrab.app.ui.theme.isInDarkTheme
+import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
+import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.softglass.GlassMaterialLevel
 import com.haooz.softglass.LocalGlassMaterialLevel
 import com.haooz.softglass.shape.ContinuousCapsule
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
-import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircleOutline
@@ -76,89 +58,59 @@ import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.SystemUpdateAlt
 
 /**
- * iOS 26 液态玻璃弹窗外壳。删除确认、更新提示等自定义弹窗共用，避免每处都重复
- * 配一遍窗口模糊。
+ * iOS 26 液态玻璃弹窗外壳。删除确认、更新提示等自定义弹窗共用。
  *
- * 为什么不用 backdrop 库的玻璃：Compose [Dialog] 是独立窗口，库的 LayerBackdrop
- * 录制层与坐标系都跨不过窗口，采样不到主窗口内容。所以毛玻璃走系统级
- * FLAG_BLUR_BEHIND（minSdk 31 全设备可用）—— 系统把弹窗身后的 App 内容实时模糊，
- * 面板只压一层半透明玻璃底色。
- * 省电模式等场景系统会关闭跨窗口模糊（isCrossWindowBlurEnabled=false），此时
- * 回退为不透明底色 + 加深压暗，保证可读性。
+ * 走 nexioui 的 [OverlayDialog]，也就是课程表那套弹窗：在窗口内的弹层宿主里画，
+ * 手机端从底部整屏高度滑上来（弹簧 0.88 / 450），退场 260ms 滑下去，
+ * 蒙层同步淡入淡出，返回手势跟手。面板 42dp 连续圆角、24dp 内边距、最宽 420dp。
+ *
+ * 以前用的是 Compose [Dialog]（独立窗口），窗口跨不过应用主窗口，采样层拿不到背景，
+ * 只能靠系统 FLAG_BLUR_BEHIND 模糊；换成弹层后直接吃根部的 [LocalOverlayDialogBackdrop]，
+ * 四档材质各按自己的模糊半径出玻璃。
  */
 @Composable
 fun IOS26GlassDialog(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    show: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 无材质档：弹窗也是实色（系统跨窗口模糊照旧，只是底不再透）
+    // 无材质档没有东西可采样，直接走实色面板
     val solid = LocalGlassMaterialLevel.current == GlassMaterialLevel.NONE
-    Dialog(
+    val backdrop = LocalOverlayDialogBackdrop.current
+    OverlayDialog(
+        show = show,
+        modifier = modifier,
         onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        // 玻璃档由库自己画底色 + 折射；只有无材质档 / 采样层缺席时才用这块实色。
+        backgroundColor = MaterialTheme.colorScheme.surface,
+        liquidGlassBackdrop = if (solid) null else backdrop,
     ) {
-        val view = LocalView.current
-        val density = LocalDensity.current
-        val dark = isInDarkTheme()
-        var blurEnabled by remember { mutableStateOf(true) }
-        DisposableEffect(view) {
-            val window = (view.parent as? DialogWindowProvider)?.window
-            if (window != null) {
-                blurEnabled = window.windowManager.isCrossWindowBlurEnabled
-                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                window.attributes = window.attributes.apply {
-                    blurBehindRadius = with(density) { 24.dp.toPx().roundToInt() }
-                    // 有模糊时轻轻压暗即可；没有模糊时加深，靠暗度分隔前景
-                    dimAmount = if (blurEnabled) 0.10f else 0.42f
-                }
-            }
-            onDispose { }
-        }
-
-        val glassBase = iosGlass()
-        // 柔光档照课程表的弹窗：实色面板、42dp 大圆角，不再走半透明玻璃 + 系统模糊
-        val courseTable = LocalCourseTableStyle.current
-        val glassColor = if (courseTable) MaterialTheme.colorScheme.surface else glassBase.copy(alpha = when {
-            solid || !blurEnabled -> 1f
-            dark -> 0.87f
-            else -> 0.78f
-        })
-        // 玻璃高光：顶部一道淡白渐变，模拟液态玻璃的受光面
-        val highlightBrush = Brush.verticalGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.08f else 0.16f),
-            1f to Color.Transparent,
-        )
-        val shape = ContinuousRoundedRectangle(if (courseTable) 42.dp else 32.dp)
-        val panel: @Composable () -> Unit = {
         Column(
-            modifier = modifier
-                .widthIn(max = 420.dp)
-                .fillMaxWidth()
-                .clip(shape)
-                .background(glassColor)
-                .drawBehind { drawRect(highlightBrush) }
-                .padding(24.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             content()
         }
-        }
-        run {
-            Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
-                Box(
-                    Modifier.matchParentSize().clickable(
-                        interactionSource = null, indication = null, onClick = onDismissRequest,
-                    ),
-                )
-                Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 12.dp)
-                    .pointerInput(Unit) { detectTapGestures(onTap = {}) }) {
-                    // Consume taps on the panel's blank space before they reach the dismiss layer.
-                    panel()
-                }
-            }
-        }
     }
+}
+
+/**
+ * 记住最后一次非 null 的值。
+ *
+ * 弹窗现在是**常驻组合 + `show` 控制**：关闭时先播退场动画再卸载。调用方原来常用的
+ * `data?.let { Dialog(...) }` 会在 data 置 null 的那一帧就把内容清空，面板会一边往下
+ * 滑一边变空。用它把要展示的数据留到动画播完（普通字段，不进快照，不会引发重组）。
+ */
+@Composable
+fun <T : Any> rememberLastNonNull(value: T?): T? {
+    val holder = remember { LastNonNull<T>() }
+    if (value != null) holder.value = value
+    return holder.value
+}
+
+private class LastNonNull<T> {
+    var value: T? = null
 }
 
 /**
@@ -269,6 +221,7 @@ private fun GlassDialogHeroIcon(
  */
 @Composable
 fun IOS26UpdateDialog(
+    show: Boolean,
     currentVersion: String,
     latestVersion: String,
     releaseNotes: String,
@@ -324,7 +277,7 @@ fun IOS26UpdateDialog(
             }
     }
 
-    IOS26GlassDialog(onDismissRequest = onDismiss) {
+    IOS26GlassDialog(show = show, onDismissRequest = onDismiss) {
         GlassDialogHeroIcon(
             icon = heroIcon,
             tint = heroTint,

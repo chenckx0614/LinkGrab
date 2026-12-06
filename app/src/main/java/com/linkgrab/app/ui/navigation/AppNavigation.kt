@@ -140,6 +140,7 @@ import com.linkgrab.app.ui.screens.ToolWebScreen
 import com.linkgrab.app.ui.screens.UpdateLogScreen
 import com.linkgrab.app.ui.screens.UpdateSettingsScreen
 import com.linkgrab.app.ui.glass.IOS26UpdateDialog
+import com.linkgrab.app.ui.glass.rememberLastNonNull
 import com.linkgrab.app.ui.screens.VideoToAudioScreen
 import com.linkgrab.app.ui.theme.iosBackground
 import com.linkgrab.app.ui.theme.iosBlue
@@ -897,49 +898,56 @@ fun AppNavigation(
     val updateDownloadStatus by viewModel.updateDownloadStatus.collectAsState()
     val manualUpdateCheck by viewModel.manualUpdateCheck.collectAsState()
     val updateReminderEnabled by viewModel.updateReminder.collectAsState()
-    updateResult?.let { result ->
-        // 弹窗时机：手动检查始终弹；自动检查发现新版本时只在「更新提醒」开着时弹。
-        // 关掉提醒后结果仍会写进更新设置页的面板里，只是不主动打扰。
-        if (result is UpdateResult.UpdateAvailable && (manualUpdateCheck || updateReminderEnabled)) {
-            // 更新弹窗：样式与信息架构移植自 Nexio 课程表的 UpdateDialog，
-            // 用本项目的 iOS 26 玻璃外壳渲染，取代原来的 Material AlertDialog。
-            IOS26UpdateDialog(
-                currentVersion = result.currentVersion,
-                latestVersion = result.latestVersion,
-                releaseNotes = result.releaseNotes,
-                downloadStatus = updateDownloadStatus,
-                hasDirectDownload = result.apkDownloadUrl.isNotBlank(),
-                onPrimaryAction = {
-                    when (updateDownloadStatus) {
-                        is UpdateDownloadStatus.Idle -> {
-                            if (result.apkDownloadUrl.isNotBlank()) {
-                                viewModel.downloadUpdate(result.apkDownloadUrl, result.latestVersion)
-                            } else {
-                                // 没有直链时退回浏览器：这属于「离开弹窗」，顺带收起
-                                viewModel.openUpdateInBrowser(result.htmlUrl)
-                                viewModel.dismissUpdate()
-                            }
-                        }
-                        is UpdateDownloadStatus.Downloaded -> {
-                            val uri = (updateDownloadStatus as UpdateDownloadStatus.Downloaded).uri
-                            viewModel.installUpdate(uri)
-                        }
-                        is UpdateDownloadStatus.Error -> {
-                            viewModel.resetUpdateDownload()
+    // 弹窗时机：手动检查始终弹；自动检查发现新版本时只在「更新提醒」开着时弹。
+    // 关掉提醒后结果仍会写进更新设置页的面板里，只是不主动打扰。
+    //
+    // 弹窗改成弹层后是常驻组合、靠 show 播退场：dismiss 会清掉 updateResult，
+    // 这里用最后一次满足条件的结果撑住内容，否则面板会一边往下滑一边变空。
+    val updateAvailable = updateResult as? UpdateResult.UpdateAvailable
+    val updateDialogOpen = updateAvailable != null && (manualUpdateCheck || updateReminderEnabled)
+    val updateDialogResult = rememberLastNonNull(
+        updateAvailable?.takeIf { updateDialogOpen },
+    )
+    updateDialogResult?.let { result ->
+        // 更新弹窗：样式与信息架构移植自 Nexio 课程表的 UpdateDialog，
+        // 用本项目的玻璃弹窗外壳渲染，取代原来的 Material AlertDialog。
+        IOS26UpdateDialog(
+            show = updateDialogOpen,
+            currentVersion = result.currentVersion,
+            latestVersion = result.latestVersion,
+            releaseNotes = result.releaseNotes,
+            downloadStatus = updateDownloadStatus,
+            hasDirectDownload = result.apkDownloadUrl.isNotBlank(),
+            onPrimaryAction = {
+                when (updateDownloadStatus) {
+                    is UpdateDownloadStatus.Idle -> {
+                        if (result.apkDownloadUrl.isNotBlank()) {
                             viewModel.downloadUpdate(result.apkDownloadUrl, result.latestVersion)
+                        } else {
+                            // 没有直链时退回浏览器：这属于「离开弹窗」，顺带收起
+                            viewModel.openUpdateInBrowser(result.htmlUrl)
+                            viewModel.dismissUpdate()
                         }
-                        else -> Unit
                     }
-                },
-                onDismiss = {
-                    // 与 Nexio 一致：下载中关闭只是收起弹窗，下载继续（后台下载）。
-                    // 其余状态关闭时顺带清掉下载进度，避免下次打开残留中间态。
-                    viewModel.dismissUpdate()
-                    if (updateDownloadStatus !is UpdateDownloadStatus.Downloading) {
+                    is UpdateDownloadStatus.Downloaded -> {
+                        val uri = (updateDownloadStatus as UpdateDownloadStatus.Downloaded).uri
+                        viewModel.installUpdate(uri)
+                    }
+                    is UpdateDownloadStatus.Error -> {
                         viewModel.resetUpdateDownload()
+                        viewModel.downloadUpdate(result.apkDownloadUrl, result.latestVersion)
                     }
-                },
-            )
-        }
+                    else -> Unit
+                }
+            },
+            onDismiss = {
+                // 与 Nexio 一致：下载中关闭只是收起弹窗，下载继续（后台下载）。
+                // 其余状态关闭时顺带清掉下载进度，避免下次打开残留中间态。
+                viewModel.dismissUpdate()
+                if (updateDownloadStatus !is UpdateDownloadStatus.Downloading) {
+                    viewModel.resetUpdateDownload()
+                }
+            },
+        )
     }
 }

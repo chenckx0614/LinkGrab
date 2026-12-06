@@ -25,8 +25,11 @@ import androidx.navigationevent.OnBackInvokedDefaultInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.haooz.nexioui.navigationback.LocalNexioPredictiveBackEnabled
 import com.haooz.nexioui.overlaydialog.LocalNexioRootDialogStates
+import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
 import com.haooz.nexioui.overlaydialog.NexioDialogEntry
 import com.haooz.nexioui.overlaydialog.NexioPopupHost
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.linkgrab.app.ui.navigation.AppNavigation
 import com.linkgrab.app.ui.navigation.Screen
 import com.linkgrab.app.ui.theme.LinkGrabTheme
@@ -93,14 +96,22 @@ class MainActivity : ComponentActivity() {
                 // nexioui 的下拉面板不在原地画，而是挂进一个弹层列表，由宿主画在底栏之后。
                 // nexioui 的 Scaffold 会提供这个列表；LinkGrab 不用它的 Scaffold，这里自己给一份。
                 val popupStates = remember { mutableStateListOf<NexioDialogEntry>() }
-                CompositionLocalProvider(LocalNexioRootDialogStates provides popupStates) {
+                // 弹窗玻璃的采样层：包住整个界面，但不含弹窗自己（否则会采到自己）。
+                // 半分辨率录制 —— 弹窗背后是 24dp 的模糊，看不出差别，blit 面积省到四分之一。
+                val dialogBackdrop = rememberLayerBackdrop(recordScale = 0.5f)
+                CompositionLocalProvider(
+                    LocalNexioRootDialogStates provides popupStates,
+                    LocalOverlayDialogBackdrop provides dialogBackdrop,
+                ) {
                     Box(Modifier.fillMaxSize()) {
-                        AppNavigation(
-                            viewModel = viewModel,
-                            initialShareText = shareText,
-                            initialRoute = route,
-                            onRouteConsumed = { pendingRoute.value = null },
-                        )
+                        Box(Modifier.fillMaxSize().layerBackdrop(dialogBackdrop)) {
+                            AppNavigation(
+                                viewModel = viewModel,
+                                initialShareText = shareText,
+                                initialRoute = route,
+                                onRouteConsumed = { pendingRoute.value = null },
+                            )
+                        }
                         NexioPopupHost()
                     }
                 }
