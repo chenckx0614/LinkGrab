@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -44,9 +45,11 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Community
 import com.haooz.nexioui.icon.extended.Favorites
+import com.haooz.nexioui.icon.extended.Messages
 import com.haooz.nexioui.icon.extended.Notes
 import com.haooz.nexioui.icon.extended.Report
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -112,6 +115,8 @@ fun AboutScreen(
     // 崩溃日志：有记录时在页面里露出入口，方便复制后附在反馈里
     var crashLog by remember { mutableStateOf(CrashLogger.read(context)) }
     var showCrashLog by remember { mutableStateOf(false) }
+    // 微信群二维码
+    var showGroupQr by remember { mutableStateOf(false) }
 
     IOS26Canvas {
         IOS26StickyPage(
@@ -159,6 +164,41 @@ fun AboutScreen(
             // ===== 卡片1：反馈与建议（GitHub Issues，仿 Nexio 课程表 CommunicationScreen）/ 捐赠支持 =====
             item {
                 IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
+                    // 微信群：反馈的主渠道，放在 GitHub 上面（大多数人不用 GitHub）
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                showGroupQr = true
+                            }
+                            .padding(horizontal = 4.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SettingsEntryIcon(SettingsAccent.Green, NexioIcons.Messages)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "加入群",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = iosLabel(),
+                            )
+                            Text(
+                                "扫码进微信群，问题和建议都可以直接说",
+                                fontSize = 14.sp,
+                                color = iosSecondaryLabel(),
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        Icon(
+                            Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = iosDisclosureColor(),
+                            modifier = Modifier.size(IOS26IconSize.Disclosure),
+                        )
+                    }
+                    IOS26Divider(Modifier.padding(vertical = 2.dp))
                     // 仿 hyper_schedule「前往GitHub反馈」ArrowPreference：
                     // 标题 + 小字说明 + 右箭头，点击直达 GitHub Issues。
                     val uriHandler = LocalUriHandler.current
@@ -369,6 +409,51 @@ fun AboutScreen(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
+        }
+    }
+
+    if (showGroupQr) {
+        IOS26GlassDialog(onDismissRequest = { showGroupQr = false }) {
+            Text(
+                "欢迎加入微信群来反馈",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = iosLabel(),
+            )
+            Text(
+                "有建议或问题，进群直接说，作者就在群里。",
+                fontSize = 13.sp,
+                color = iosSecondaryLabel(),
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Spacer(Modifier.size(14.dp))
+            // 二维码原图 750×1084，按自身比例铺满宽度 —— 不裁不拉伸，
+            // 否则二维码变形会扫不出来。
+            val qrPainter = painterResource(R.drawable.wechat_group_qr)
+            val qrRatio = with(qrPainter.intrinsicSize) {
+                if (width > 0f && height > 0f) width / height else 750f / 1084f
+            }
+            Image(
+                painter = qrPainter,
+                contentDescription = "微信群二维码",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(qrRatio)
+                    .clip(ContinuousRoundedRectangle(12.dp)),
+            )
+            Text(
+                "二维码有有效期，扫不进就在这里反馈一下，我会换新码。",
+                fontSize = 12.sp,
+                color = iosSecondaryLabel(),
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            Spacer(Modifier.size(16.dp))
+            IOS26Button(
+                text = "知道了",
+                onClick = { showGroupQr = false },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 

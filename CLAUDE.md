@@ -127,6 +127,7 @@ linkgrab/app/src/main/java/com/linkgrab/app/
 
 | 版本 | 日期 | 内容 |
 |------|------|------|
+| 4.0.1 | 2026-12-06 | 「关于应用」新增「加入群」，弹窗里放微信群二维码（`drawable-nodpi/wechat_group_qr.png`，按 painter intrinsicSize 的原比例铺满宽度，不裁不拉伸）；`PreferenceRow` 的彩色图标条件从 `courseTable &&` 放开成只要给了 `leading` 就画——4.0 更新日志写「设置页每项带彩色图标」，但条件挡着，LinkGrab 设置页一枚图标都没有。 |
 | 3.4.12 | 2026-11-26 | 底栏整份换成 NexioUI 的 `BottomBar`（Apache-2.0，源码内置 `com.haooz.nexioui`，随材质档位换样式；仅补了 Android 13 以下保留实色底）；删除底栏样式切换（设置行、二级页、三套旧底栏、引导页第 4 页）；材质下拉改为同款 `LiquidGlassDropdownMenu` 从设置行长出来，修复设置页两套展开状态导致菜单弹不出。hyper_schedule 为 AGPL-3.0，不复制其代码。 |
 | 3.4.11 | 2026-11-26 | 单套界面：删除旧液态 iOS 主题分支与 Kyant 三依赖（backdrop/shapes/capsule），玻璃统一改用源码内置的 SoftGlass（`com.haooz.softglass`，Apache-2.0）；设置→外观新增「材质效果」下拉，四档 `GlassMaterialLevel`（SOFT 柔光 / LIQUID 液态 / FROSTED 清透磨砂 / NONE 无材质），键 `material` 0~3，旧键 `visual_style` 停用；胶水层 `ui/glass/SoftGlassSurface.kt`（`Modifier.softGlass`，每块玻璃独占 shader key），`ui/liquid` 并入 `ui/glass`。Compose 实际版本 1.11.1（原由 kyant 传递带入），用 `constraints {}` 钉住。 |
 | 3.4.4 | 2026-11-13 | 抖音解析使用可取消 HTTP 请求，提前启动 WebView，第三方兜底与浏览器并行等待。 |

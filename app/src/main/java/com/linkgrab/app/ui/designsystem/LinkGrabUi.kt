@@ -118,8 +118,10 @@ fun PreferenceRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (courseTable) 16.dp else 12.dp),
     ) {
-        // 彩色方图标是课程表设置页最显眼的特征，只在这一档出现
-        if (courseTable && leading != null) {
+        // 彩色方图标：课程表档位保留原样的 16dp 间距，LinkGrab 自己这套用 12dp，
+        // 但两边都显示（4.0 更新日志承诺了每项带彩色图标，之前条件只用课程表档，
+        // 结果 LinkGrab 的设置页一枚图标都没有）
+        if (leading != null) {
             leading()
         }
         Column(Modifier.weight(1f)) {
