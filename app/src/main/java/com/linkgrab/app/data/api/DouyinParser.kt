@@ -98,13 +98,10 @@ class DouyinParser {
          * 连接保活 5 分钟，连续解析/续传都复用同一条连接。
          */
         private val sharedClient: OkHttpClient by lazy {
-            OkHttpClient.Builder()
-                .followRedirects(true)
-                .followSslRedirects(true)
-                .connectTimeout(9, TimeUnit.SECONDS)
-                .readTimeout(12, TimeUnit.SECONDS)
-                .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
-                .build()
+            SharedHttp.newClient {
+                connectTimeout(9, TimeUnit.SECONDS)
+                readTimeout(12, TimeUnit.SECONDS)
+            }
         }
 
         private val sharedNoRedirectClient: OkHttpClient by lazy {

@@ -105,10 +105,9 @@ class QuarkPan(private val config: PanConfig) {
         CookieManager.getInstance().getCookie(config.homeUrl)
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val client = SharedHttp.newClient {
+        readTimeout(30, TimeUnit.SECONDS)
+    }
 
     /** 列目录。fid 传 "" 表示根目录。 */
     suspend fun listFiles(fid: String, page: Int): Pair<List<QuarkFile>, Boolean> =
@@ -162,7 +161,7 @@ class QuarkPan(private val config: PanConfig) {
         val cookie = currentCookie() ?: throw QuarkPanException("未登录${config.name}网盘")
         val body = json.encodeToString(
             kotlinx.serialization.json.JsonObject.serializer(),
-            JsonObject(mapOf("fids" to kotlinx.serialization.json.JsonPrimitive(fid))),
+            JsonObject(mapOf("fids" to kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(fid))))),
         ).toRequestBody("application/json".toMediaType())
         val request = Request.Builder()
             .url("${config.apiBase}/file/download?entry=ft&fr=pc&pr=${config.pr}")
@@ -193,11 +192,10 @@ class QuarkPan(private val config: PanConfig) {
     suspend fun download(context: Context, link: QuarkDirectLink): Unit =
         withContext(Dispatchers.IO) {
             val cookie = currentCookie().orEmpty()
-            val client = OkHttpClient.Builder()
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(120, TimeUnit.SECONDS)
-                .followRedirects(true)
-                .build()
+            val client = SharedHttp.newClient {
+                connectTimeout(20, TimeUnit.SECONDS)
+                readTimeout(120, TimeUnit.SECONDS)
+            }
             val request = Request.Builder()
                 .url(link.url)
                 .header("User-Agent", config.clientUa)
@@ -217,27 +215,25 @@ class QuarkPan(private val config: PanConfig) {
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
                 ?: throw QuarkPanException("无法创建下载文件")
 
-            client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    resolver.delete(uri, null, null)
-                    throw QuarkPanException("下载失败（HTTP ${resp.code}），直链可能已过期")
+            try {
+                client.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw QuarkPanException("下载失败（HTTP ${resp.code}），直链可能已过期")
+                    }
+                    val body = resp.body ?: throw QuarkPanException("空响应")
+                    resolver.openOutputStream(uri)?.use { out ->
+                        body.byteStream().use { input -> input.copyTo(out) }
+                    } ?: throw QuarkPanException("无法写入文件")
                 }
-                val body = resp.body ?: run {
-                    resolver.delete(uri, null, null)
-                    throw QuarkPanException("空响应")
-                }
-                resolver.openOutputStream(uri)?.use { out ->
-                    body.byteStream().use { input -> input.copyTo(out) }
-                } ?: run {
-                    resolver.delete(uri, null, null)
-                    throw QuarkPanException("无法写入文件")
-                }
-            }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                contentValues.clear()
-                contentValues.put(MediaStore.Downloads.IS_PENDING, 0)
-                resolver.update(uri, contentValues, null, null)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    contentValues.clear()
+                    contentValues.put(MediaStore.Downloads.IS_PENDING, 0)
+                    resolver.update(uri, contentValues, null, null)
+                }
+            } catch (e: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw e
             }
         }
 

@@ -13,7 +13,9 @@ import kotlin.math.pow
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntOffset
 import com.linkgrab.app.ui.glass.GlassBlurBand
 import com.linkgrab.app.ui.glass.LinkGrabGlass
 import com.linkgrab.app.ui.glass.GlassSize
@@ -275,8 +277,9 @@ fun ResultScreen(
         }
     }
     // 菜单展开时页面通常停在顶部（没滚动过），录制层默认是卸载的 → 玻璃采
-    // 样不到任何内容。把菜单可见性并进条件，展开即强制挂载。
-    val backdropLayerActive = rememberBackdropLayerActive(headerScrolled)
+    // 样不到任何内容。无材质档一律不录制。
+    val glassOn = com.linkgrab.app.ui.glass.glassRecordingActive()
+    val backdropLayerActive = glassOn && rememberBackdropLayerActive(headerScrolled)
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     // 预览毛玻璃：把 Scaffold 整体（内容 + 吸顶栏 + 底栏）实时模糊，
@@ -328,9 +331,9 @@ fun ResultScreen(
             }
         },
     ) { paddingValues ->
-        // 底栏专用采样层：整页常驻录制。底栏在 bottomBar slot 里，不在这棵
+        // 底栏专用采样层：仅在开启玻璃材质时常驻录制。底栏在 bottomBar slot 里，不在这棵
         // 树内，所以不会自引用。
-        Box(Modifier.fillMaxSize().layerBackdrop(contentBackdrop)) {
+        Box(Modifier.fillMaxSize().then(if (glassOn) Modifier.layerBackdrop(contentBackdrop) else Modifier)) {
             // 吸顶栏 / 右上角菜单专用的一层：只录「页面底色 + 内容」。
             // 吸顶栏与菜单都在这层之外，不会自引用；底色必须在层**内部**，
             // 否则菜单盖住的头部空白区在层里是全透明的，糊过去只能糊到空气。
@@ -855,10 +858,12 @@ private fun VideoControlsOverlay(
                         modifier = Modifier.width(38.dp),
                     )
                     // 进度条：点击跳转 + 拖动擦洗
+                    var trackWidthPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(24.dp)
+                            .onSizeChanged { trackWidthPx = it.width }
                             .pointerInput(durationMs) {
                                 detectTapGestures { offset ->
                                     if (durationMs > 0L) {
@@ -898,7 +903,12 @@ private fun VideoControlsOverlay(
                         )
                         Box(
                             Modifier
-                                .offset(x = (progress * 100f).coerceIn(0f, 100f).dp - 6.dp)
+                                .offset {
+                                    val thumbPx = 12.dp.roundToPx()
+                                    val maxX = (trackWidthPx - thumbPx).coerceAtLeast(0)
+                                    val x = ((progress * trackWidthPx) - thumbPx / 2f).roundToInt().coerceIn(0, maxX)
+                                    IntOffset(x, 0)
+                                }
                                 .size(12.dp)
                                 .clip(CircleShape)
                                 .background(Color.White),

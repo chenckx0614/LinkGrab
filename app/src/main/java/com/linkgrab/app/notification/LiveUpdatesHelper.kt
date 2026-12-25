@@ -50,7 +50,7 @@ class LiveUpdatesHelper(private val context: Context) {
             putExtra(LiveUpdatesService.EXTRA_MAX_PROGRESS, maxProgress)
             putExtra(LiveUpdatesService.EXTRA_INDETERMINATE, indeterminate)
         }
-        context.startForegroundService(intent)
+        runCatching { context.startForegroundService(intent) }
     }
 
     /**
@@ -71,7 +71,7 @@ class LiveUpdatesHelper(private val context: Context) {
             putExtra(LiveUpdatesService.EXTRA_MAX_PROGRESS, maxProgress)
             putExtra(LiveUpdatesService.EXTRA_INDETERMINATE, indeterminate)
         }
-        context.startForegroundService(intent)
+        runCatching { context.startForegroundService(intent) }
     }
 
     /**
@@ -86,7 +86,7 @@ class LiveUpdatesHelper(private val context: Context) {
             putExtra(LiveUpdatesService.EXTRA_TITLE, title)
             putExtra(LiveUpdatesService.EXTRA_CONTENT, content)
         }
-        context.startForegroundService(intent)
+        runCatching { context.startForegroundService(intent) }
     }
 
     /**

@@ -215,6 +215,8 @@ fun PanDirectScreen(
     val headerScrolled by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 }
     }
+    val headerLayerActive = com.linkgrab.app.ui.glass.glassRecordingActive() &&
+        com.linkgrab.app.ui.theme.rememberBackdropLayerActive(headerScrolled)
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val currentDir = pathStack.lastOrNull()?.first ?: ""
 
@@ -223,14 +225,18 @@ fun PanDirectScreen(
         containerColor = iosBackground(),
     ) { _ ->
         Box(Modifier.fillMaxSize()) {
+            // 采样层包住全屏且垫上背景色，确保吸顶栏区域也被正确录制、回顶淡出不闪烁
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (headerLayerActive) Modifier.layerBackdrop(headerBackdrop) else Modifier)
+                    .background(iosBackground()),
+            ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = topInset + pageHeaderHeight())
-                    .layerBackdrop(headerBackdrop),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = 20.dp, end = 20.dp, top = 20.dp, bottom = 60.dp,
+                    start = 20.dp, end = 20.dp, top = topInset + pageHeaderHeight() + 20.dp, bottom = 60.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -387,6 +393,7 @@ fun PanDirectScreen(
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
+            }
             }
 
             // 直链结果浮层（底部面板）

@@ -903,7 +903,7 @@ private fun HistoryDetailContent(
                             .padding(top = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        facts.forEach { (label, value) ->
+                        facts.forEach { (value, label) ->
                             Column(
                                 Modifier
                                     .weight(1f)

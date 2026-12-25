@@ -39,12 +39,7 @@ class WebViewParser(private val context: Context) {
     private val xhsNativeParser = XhsParser()
     private val json = Json { ignoreUnknownKeys = true }
 
-    private val httpClient = OkHttpClient.Builder()
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
+    private val httpClient = SharedHttp.client
 
     companion object {
         private val DOUYIN_PATTERN = Pattern.compile(
@@ -466,10 +461,10 @@ class WebViewParser(private val context: Context) {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private suspend fun loadXhsNoteViaWebView(url: String): MediaResult? =
-        suspendCancellableCoroutine { cont ->
-            // 短链先展开，WebView 直接打开带令牌的笔记直链
-            val target = xhsNativeParser.expandShareLink(url)
+    private suspend fun loadXhsNoteViaWebView(url: String): MediaResult? {
+        // 短链先展开（阻塞 HTTP 必须在 IO 线程），WebView 直接打开带令牌的笔记直链
+        val target = withContext(Dispatchers.IO) { xhsNativeParser.expandShareLink(url) }
+        return suspendCancellableCoroutine { cont ->
 
             val handler = Handler(Looper.getMainLooper())
             var webView: WebView? = null
@@ -575,6 +570,7 @@ class WebViewParser(private val context: Context) {
                 handler.post { webView?.destroy() }
             }
         }
+    }
 
     /**
      * 直接在 WebView 中加载小红书页面，等待 JS 渲染后提取图片
@@ -697,8 +693,9 @@ class WebViewParser(private val context: Context) {
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
                 .header("Referer", "https://www.douyin.com/")
                 .build()
-            val response = httpClient.newCall(request).execute()
-            val html = response.body?.string() ?: throw Exception("空响应")
+            val html = httpClient.newCall(request).execute().use { response ->
+                response.body?.string() ?: throw Exception("空响应")
+            }
 
             // 图文（note）页优先提取图集：`download_url_list` 只出现在图集的
             // images[] 里，视频页没有这个字段。不先拦下来的话，图集里实况/
@@ -766,8 +763,9 @@ class WebViewParser(private val context: Context) {
                 .header("Accept-Language", "zh-CN,zh;q=0.9")
                 .build()
 
-            val response = httpClient.newCall(request).execute()
-            val html = response.body?.string() ?: throw Exception("空响应")
+            val html = httpClient.newCall(request).execute().use { response ->
+                response.body?.string() ?: throw Exception("空响应")
+            }
 
             val images = mutableListOf<String>()
 
@@ -866,11 +864,10 @@ class WebViewParser(private val context: Context) {
     ): Result<MediaResult> = suspendCancellableCoroutine { cont ->
         val handler = Handler(Looper.getMainLooper())
         var webView: WebView? = null
-        var resumed = false
+        val resumed = java.util.concurrent.atomic.AtomicBoolean(false)
 
         val timeout = Runnable {
-            if (!resumed && cont.isActive) {
-                resumed = true
+            if (resumed.compareAndSet(false, true) && cont.isActive) {
                 handler.post { webView?.destroy() }
                 cont.resume(Result.failure(Exception("解析超时")))
             }
@@ -878,6 +875,7 @@ class WebViewParser(private val context: Context) {
         handler.postDelayed(timeout, 15_000)
 
         handler.post {
+            if (resumed.get()) return@post
             webView = WebView(context).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
@@ -886,32 +884,34 @@ class WebViewParser(private val context: Context) {
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                         super.onPageFinished(view, loadedUrl)
-                            handler.postDelayed({
-                            val escapedUrl = urlToInput.replace("'", "\\'")
+                        handler.postDelayed({
+                            if (resumed.get()) return@postDelayed
+                            val jsUrlLiteral = org.json.JSONObject.quote(urlToInput)
                             view?.evaluateJavascript("""(function(){
                                 var i=document.querySelector('$inputSelector');
-                                if(i){i.value='$escapedUrl';i.dispatchEvent(new Event('input',{bubbles:true}));return 'ok';}
+                                if(i){i.value=$jsUrlLiteral;i.dispatchEvent(new Event('input',{bubbles:true}));return 'ok';}
                                 return 'no_input';
                             })()""") {
-                                    handler.postDelayed({
+                                handler.postDelayed({
+                                    if (resumed.get()) return@postDelayed
                                     view?.evaluateJavascript("""(function(){
                                         var b=document.querySelector('$buttonSelector');
                                         if(b){b.click();return 'ok';}
                                         return 'no_button';
                                     })()""") {
                                         handler.postDelayed({
+                                            if (resumed.get()) return@postDelayed
                                             view?.evaluateJavascript(resultJs) { result ->
                                                 handler.removeCallbacks(timeout)
                                                 val parsed = parseWebViewResult(result)
                                                 handler.post { webView?.destroy() }
-                                                if (!resumed && cont.isActive) {
-                                                    resumed = true
+                                                if (resumed.compareAndSet(false, true) && cont.isActive) {
                                                     cont.resume(parsed)
                                                 }
                                             }
                                         }, 2_000)
                                     }
-                        }, 350)
+                                }, 350)
                             }
                         }, 1_000)
                     }
@@ -921,7 +921,7 @@ class WebViewParser(private val context: Context) {
         }
 
         cont.invokeOnCancellation {
-            resumed = true
+            resumed.set(true)
             handler.removeCallbacks(timeout)
             handler.post { webView?.destroy() }
         }

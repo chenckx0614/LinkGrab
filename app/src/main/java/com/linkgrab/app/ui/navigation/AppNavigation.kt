@@ -194,6 +194,9 @@ private val hyperExitEasing = CubicBezierEasing(0.36f, 0.18f, 0.3f, 0.85f)
 /** 承载 WebView 的页面：不套覆盖式模糊外壳，原因见 [IOSPageSurface]。 */
 private val WebViewHostRoutes = setOf(Screen.Game.route, Screen.ToolWeb.route)
 
+/** 当前目的地是否为承载 WebView 的页面（根部弹窗采样层据此跳过录制 WebView）。 */
+fun isCurrentRouteWebView(): Boolean = currentRouteState.value in WebViewHostRoutes
+
 /**
  * 页面自身路由：页面据此与「当前目的地」比对，判断自己是否被上层页面覆盖。
  * 被覆盖的页面套上模糊遮罩——iOS push 的核心语言：新页滑入，旧页原地

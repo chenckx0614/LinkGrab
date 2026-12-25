@@ -127,7 +127,7 @@ internal fun ToolRow(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (courseTable && accent != null && icon != null) {
+        if (accent != null && icon != null) {
             SettingsEntryIcon(accent, icon)
             Spacer(Modifier.width(16.dp))
         }

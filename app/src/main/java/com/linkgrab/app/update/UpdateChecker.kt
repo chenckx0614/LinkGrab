@@ -20,10 +20,10 @@ class UpdateChecker {
         private const val GITEE_RELEASES_URL = "https://gitee.com/chenckx0614/LinkGrab/releases"
     }
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-        .build()
+    private val client = com.linkgrab.app.data.api.SharedHttp.newClient {
+        connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+        readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+    }
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -49,6 +49,8 @@ class UpdateChecker {
 
             // Fallback: try GitHub API
             tryGithubApi(currentVersion)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Check failed: ${e.message}")
             UpdateResult.CheckFailed(error = e.message ?: "网络连接失败")
@@ -62,41 +64,44 @@ class UpdateChecker {
                 .header("Accept", "application/json")
                 .build()
 
-            val response = client.newCall(request).execute()
-            val body = response.body?.string() ?: return null
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.string() ?: return@use null
 
-            if (response.code != 200) {
-                Log.d(TAG, "Gitee API returned ${response.code}")
-                return null
+                if (response.code != 200) {
+                    Log.d(TAG, "Gitee API returned ${response.code}")
+                    return@use null
+                }
+
+                val release = json.decodeFromString<GiteeRelease>(body)
+                val latestVersion = release.tag_name.removePrefix("v")
+
+                // Skip if tag is not a valid version (e.g. "apk")
+                if (!latestVersion.contains(".")) {
+                    Log.d(TAG, "Gitee tag is not a version: ${release.tag_name}")
+                    return@use null
+                }
+
+                val releaseNotes = release.body ?: ""
+                Log.d(TAG, "Gitee latest: $latestVersion")
+
+                if (isNewerVersion(latestVersion, currentVersion)) {
+                    val apkUrl = release.assets
+                        .firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+                        ?.browser_download_url
+                        ?: ""
+                    UpdateResult.UpdateAvailable(
+                        currentVersion = currentVersion,
+                        latestVersion = latestVersion,
+                        releaseNotes = releaseNotes,
+                        htmlUrl = release.html_url ?: GITEE_RELEASES_URL,
+                        apkDownloadUrl = apkUrl,
+                    )
+                } else {
+                    UpdateResult.UpToDate(currentVersion = currentVersion)
+                }
             }
-
-            val release = json.decodeFromString<GiteeRelease>(body)
-            val latestVersion = release.tag_name.removePrefix("v")
-
-            // Skip if tag is not a valid version (e.g. "apk")
-            if (!latestVersion.contains(".")) {
-                Log.d(TAG, "Gitee tag is not a version: ${release.tag_name}")
-                return null
-            }
-
-            val releaseNotes = release.body ?: ""
-            Log.d(TAG, "Gitee latest: $latestVersion")
-
-            if (isNewerVersion(latestVersion, currentVersion)) {
-                val apkUrl = release.assets
-                    .firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
-                    ?.browser_download_url
-                    ?: ""
-                UpdateResult.UpdateAvailable(
-                    currentVersion = currentVersion,
-                    latestVersion = latestVersion,
-                    releaseNotes = releaseNotes,
-                    htmlUrl = release.html_url ?: GITEE_RELEASES_URL,
-                    apkDownloadUrl = apkUrl,
-                )
-            } else {
-                UpdateResult.UpToDate(currentVersion = currentVersion)
-            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.d(TAG, "Gitee API failed: ${e.message}")
             null
@@ -109,32 +114,33 @@ class UpdateChecker {
             .header("Accept", "application/json")
             .build()
 
-        val response = client.newCall(request).execute()
-        val body = response.body?.string() ?: throw Exception("Empty response")
+        return client.newCall(request).execute().use { response ->
+            val body = response.body?.string() ?: throw Exception("Empty response")
 
-        if (response.code != 200) throw Exception("HTTP ${response.code}")
+            if (response.code != 200) throw Exception("HTTP ${response.code}")
 
-        val release = json.decodeFromString<GiteeRelease>(body)
-        val latestVersion = release.tag_name.removePrefix("v")
-        val releaseNotes = release.body ?: ""
-        val htmlUrl = release.html_url ?: "https://github.com/chenckx0614/LinkGrab/releases"
-        val apkUrl = release.assets
-            .firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
-            ?.browser_download_url
-            ?: ""
+            val release = json.decodeFromString<GiteeRelease>(body)
+            val latestVersion = release.tag_name.removePrefix("v")
+            val releaseNotes = release.body ?: ""
+            val htmlUrl = release.html_url ?: "https://github.com/chenckx0614/LinkGrab/releases"
+            val apkUrl = release.assets
+                .firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+                ?.browser_download_url
+                ?: ""
 
-        Log.d(TAG, "GitHub latest: $latestVersion")
+            Log.d(TAG, "GitHub latest: $latestVersion")
 
-        return if (isNewerVersion(latestVersion, currentVersion)) {
-            UpdateResult.UpdateAvailable(
-                currentVersion = currentVersion,
-                latestVersion = latestVersion,
-                releaseNotes = releaseNotes,
-                htmlUrl = htmlUrl,
-                apkDownloadUrl = apkUrl,
-            )
-        } else {
-            UpdateResult.UpToDate(currentVersion = currentVersion)
+            if (isNewerVersion(latestVersion, currentVersion)) {
+                UpdateResult.UpdateAvailable(
+                    currentVersion = currentVersion,
+                    latestVersion = latestVersion,
+                    releaseNotes = releaseNotes,
+                    htmlUrl = htmlUrl,
+                    apkDownloadUrl = apkUrl,
+                )
+            } else {
+                UpdateResult.UpToDate(currentVersion = currentVersion)
+            }
         }
     }
 

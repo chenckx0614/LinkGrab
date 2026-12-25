@@ -32,12 +32,7 @@ class MusicParser {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    private val client = OkHttpClient.Builder()
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build()
+    private val client = SharedHttp.client
 
     private val kuwo = KuwoMusicParser()
 
@@ -97,13 +92,16 @@ class MusicParser {
                 error("这首在网易云需要会员 / 数字专辑才能下载（接口返回无可用地址）")
             }
 
+            val secureUrl = com.linkgrab.app.data.model.MediaResult.secureUrl(playUrl)
+            val secureCover = cover?.let(com.linkgrab.app.data.model.MediaResult::secureUrl)
             MusicResult(
                 rid = id,
                 title = title,
                 artist = artist,
-                coverUrl = cover,
+                coverUrl = secureCover,
                 lyric = fetchNeteaseLyric(id),
-                playUrl320k = playUrl,
+                playUrl128k = if (bitrate < 256000) secureUrl else null,
+                playUrl320k = if (bitrate >= 256000) secureUrl else null,
                 source = "netease",
                 bitrateLabel = "${bitrate / 1000}k",
             )
@@ -128,7 +126,8 @@ class MusicParser {
                 "param":{"song_mid":"$mid"}}}
             """.trimIndent()
             val detail = getJson(
-                "https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + java.net.URLEncoder.encode(detailPayload, "UTF-8")
+                "https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + java.net.URLEncoder.encode(detailPayload, "UTF-8"),
+                referer = "https://y.qq.com/",
             )
             val track = detail?.get("req_0")?.jsonObject?.get("data")?.jsonObject?.get("track_info")?.jsonObject
             val title = track?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -144,7 +143,8 @@ class MusicParser {
                 "comm":{"uin":0,"format":"json","ct":24,"cv":0}}
             """.trimIndent()
             val vkey = getJson(
-                "https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + java.net.URLEncoder.encode(vkeyPayload, "UTF-8")
+                "https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + java.net.URLEncoder.encode(vkeyPayload, "UTF-8"),
+                referer = "https://y.qq.com/",
             )
             val data = vkey?.get("req_0")?.jsonObject?.get("data")
             val info = data?.jsonObject?.get("midurlinfo")?.jsonArray?.firstOrNull()?.jsonObject
@@ -153,15 +153,16 @@ class MusicParser {
                 error("这首在 QQ 音乐需要会员 / 版权限制（接口没有返回可下载地址）")
             }
             val sip = data?.jsonObject?.get("sip")?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
-            val playUrl = sip + purl
+            val playUrl = com.linkgrab.app.data.model.MediaResult.secureUrl(sip + purl)
 
             MusicResult(
                 rid = mid,
                 title = title.ifBlank { "QQ音乐单曲" },
                 artist = artist,
-                coverUrl = cover,
+                coverUrl = cover?.let(com.linkgrab.app.data.model.MediaResult::secureUrl),
                 lyric = fetchQqLyric(mid),
-                playUrl320k = playUrl,
+                playUrl128k = playUrl,
+                playUrl320k = null,
                 source = "qq",
                 bitrateLabel = "128k",
             )
@@ -186,11 +187,11 @@ class MusicParser {
 
     // ==================== 公共 ====================
 
-    private fun getJson(url: String): JsonObject? = runCatching {
+    private fun getJson(url: String, referer: String = "https://music.163.com/"): JsonObject? = runCatching {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", desktopUa)
-            .header("Referer", "https://music.163.com/")
+            .header("Referer", referer)
             .build()
         client.newCall(request).execute().use { resp ->
             val text = resp.body?.string().orEmpty()

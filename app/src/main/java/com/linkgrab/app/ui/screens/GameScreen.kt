@@ -190,11 +190,17 @@ private val DiagnosticJs = """
 
 /**
  * 奶蛙消消乐（工具箱 → 应用内 WebView 游戏页）。
- * 游戏页用原始配方（透明底、无 viewport 干预），实测最稳。
+ * 使用不透明主题底色（避免部分 Chromium 版本透明表面合成空白）且不干预 viewport。
  */
 @Composable
 fun GameScreen(onBack: () -> Unit) =
-    WebPageScreen(url = GameUrl, desktop = false, transparentBackground = true, onBack = onBack)
+    WebPageScreen(
+        url = GameUrl,
+        desktop = false,
+        transparentBackground = true,
+        fitViewport = false,
+        onBack = onBack,
+    )
 
 /**
  * 工具箱网页类工具（应用内打开）。
@@ -202,7 +208,13 @@ fun GameScreen(onBack: () -> Unit) =
  */
 @Composable
 fun ToolWebScreen(url: String, onBack: () -> Unit, desktop: Boolean = false) =
-    WebPageScreen(url = url, desktop = desktop, transparentBackground = false, onBack = onBack)
+    WebPageScreen(
+        url = url,
+        desktop = desktop,
+        transparentBackground = false,
+        fitViewport = true,
+        onBack = onBack,
+    )
 
 /**
  * 通用应用内网页页（工具箱网页类工具共用）。
@@ -232,6 +244,7 @@ fun WebPageScreen(
     url: String,
     desktop: Boolean,
     transparentBackground: Boolean = false,
+    fitViewport: Boolean = !transparentBackground,
     onBack: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -327,10 +340,10 @@ fun WebPageScreen(
         ready = true
     }
 
-    // 超时兜底：10 秒还没加载完就判失败，不再无限转圈
+    // 超时兜底：游戏页（GitHub Pages）适当放宽，防止资源加载慢时过早卸载页面
     LaunchedEffect(reloadKey, ready) {
         if (!ready) return@LaunchedEffect
-        delay(10_000)
+        delay(if (transparentBackground) 25_000L else 12_000L)
         if (!pageLoaded && !loadFailed) loadFailed = true
     }
 
@@ -400,7 +413,7 @@ fun WebPageScreen(
      * 之后补发 resize，让站点按新宽度重算 rootFont / --vh。
      */
     fun applyViewportFixes(target: WebView) {
-        if (target.width <= 0) return
+        if (!fitViewport || target.width <= 0 || !target.isAttachedToWindow) return
         val cssWidth = (target.width / density.density).toInt().coerceAtLeast(1)
         target.evaluateJavascript(buildFitViewportJs(cssWidth), null)
         target.evaluateJavascript(DispatchResizeJs, null)
@@ -502,9 +515,9 @@ fun WebPageScreen(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    // 工具页垫一层实色白底：WebView 还没出首帧 / 局部没画到时，
-                    // 露出的是白纸而不是应用背景色，观感上不会像「缺了一块」。
-                    .background(if (transparentBackground) Color.Transparent else Color.White)
+                    // 游戏页垫主题底色（不再全透明），工具页垫白底：
+                    // WebView 未出首帧时不会闪异色，也避免透明合成层异常
+                    .background(if (transparentBackground) iosBackground() else Color.White)
             ) {
                 val snapshot = leavingSnapshot
                 when {
@@ -570,7 +583,10 @@ fun WebPageScreen(
                                 // WebView 在 root 里的顶边：菜单玻璃截图按它对齐网页内容
                                 .onGloballyPositioned { webViewTopPx[0] = it.positionInRoot().y },
                             factory = { ctx ->
+                                var isReleased = false
                                 WebView(ctx).apply {
+                                    // tag 记录释放状态，避免延时任务在 destroy 后操作 WebView
+                                    setTag(isReleased)
                                     settings.javaScriptEnabled = true
                                     // 游戏存档走 localStorage，必须开 DOM storage
                                     settings.domStorageEnabled = true
@@ -583,6 +599,21 @@ fun WebPageScreen(
                                     // 全部静默失效，部分站点会因此卡住；
                                     // console 日志转发到 Logcat 方便排查（tag: LinkGrabWeb）
                                     webChromeClient = object : WebChromeClient() {
+                                        override fun onProgressChanged(
+                                            view: WebView?,
+                                            newProgress: Int,
+                                        ) {
+                                            super.onProgressChanged(view, newProgress)
+                                            // 提前显现画面：避免某个慢字体/音频/统计脚本拖住
+                                            // onPageFinished，导致已渲染好的页面一直被 alpha(0) 隐藏
+                                            if (newProgress >= 75 && !pageLoaded) {
+                                                pageLoaded = true
+                                                if (!view?.title.isNullOrBlank()) {
+                                                    pageTitle = view?.title.orEmpty()
+                                                }
+                                            }
+                                        }
+
                                         override fun onConsoleMessage(
                                             consoleMessage: android.webkit.ConsoleMessage?,
                                         ): Boolean {
@@ -636,10 +667,14 @@ fun WebPageScreen(
                                         clearCache(true)
                                         setBackgroundColor(android.graphics.Color.WHITE)
                                     } else if (transparentBackground) {
-                                        // 游戏模式：原始配方（3.0.6 之前一直很稳），
-                                        // 透明底 + 不碰 viewport，别再引入闪屏
+                                        // 游戏模式：不透明主题底色（避免部分 Chromium 版本透明
+                                        // 表面与 Compose 合成时整块不显示），不介入 FitViewportJs
                                         settings.mediaPlaybackRequiresUserGesture = false
-                                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                        settings.useWideViewPort = true
+                                        settings.loadWithOverviewMode = true
+                                        settings.setSupportMultipleWindows(false)
+                                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                                        setBackgroundColor(glassFallback.toArgb())
                                     } else {
                                         // 工具页手机模式：标准手机 Chrome UA（不带 wv 标记），
                                         // 白底 + 设备宽度 viewport。
@@ -685,23 +720,45 @@ fun WebPageScreen(
                                             }
                                         }
 
+                                        override fun onPageCommitVisible(
+                                            view: WebView,
+                                            url: String?,
+                                        ) {
+                                            super.onPageCommitVisible(view, url)
+                                            // 首帧内容已提交，立即淡入显示，不等全部子资源下完
+                                            pageLoaded = true
+                                            if (!view.title.isNullOrBlank()) {
+                                                pageTitle = view.title.orEmpty()
+                                            }
+                                        }
+
                                         override fun onPageFinished(
                                             view: WebView,
                                             url: String?,
                                         ) {
                                             pageLoaded = true
                                             pageTitle = view.title ?: ""
-                                            // 视口自愈 + rootFont/--vh 重算，错峰多跑几次：
+                                            // 视口自愈 + rootFont/--vh 重算（仅 fitViewport=true 时执行），
                                             // SPA 是异步渲染的，晚一步画出来的内容也要覆盖到
-                                            applyViewportFixes(view)
-                                            view.postDelayed(
-                                                { runCatching { applyViewportFixes(view) } },
-                                                400,
-                                            )
-                                            view.postDelayed(
-                                                { runCatching { applyViewportFixes(view) } },
-                                                1200,
-                                            )
+                                            if (fitViewport) {
+                                                applyViewportFixes(view)
+                                                view.postDelayed(
+                                                    {
+                                                        if (view.isAttachedToWindow && view.tag != true) {
+                                                            runCatching { applyViewportFixes(view) }
+                                                        }
+                                                    },
+                                                    400,
+                                                )
+                                                view.postDelayed(
+                                                    {
+                                                        if (view.isAttachedToWindow && view.tag != true) {
+                                                            runCatching { applyViewportFixes(view) }
+                                                        }
+                                                    },
+                                                    1200,
+                                                )
+                                            }
                                         }
 
                                         override fun onReceivedError(
@@ -782,10 +839,13 @@ fun WebPageScreen(
                                             }
                                         }
                                     )
-                                    // 兜底：布局回调没来（极端情况）也别让页面干等着
+                                    // 兜底：布局回调没来或迟迟未触发也别让页面干等着
                                     post {
-                                        if (width > 0 && height > 0) startLoad()
+                                        if (tag != true && width > 0 && height > 0) startLoad()
                                     }
+                                    postDelayed({
+                                        if (tag != true && !loadStarted) startLoad()
+                                    }, 250)
                                     // Debug 包开远程调试：PC Chrome 打开
                                     // chrome://inspect 即可看页面实际渲染与报错
                                     if (com.linkgrab.app.BuildConfig.DEBUG) {
@@ -795,6 +855,8 @@ fun WebPageScreen(
                                 }
                             },
                             onRelease = { wv ->
+                                wv.tag = true
+                                wv.handler?.removeCallbacksAndMessages(null)
                                 wv.stopLoading()
                                 wv.destroy()
                             },

@@ -25,12 +25,10 @@ import java.util.concurrent.TimeUnit
  */
 class GenericWebParser {
 
-    private val client = OkHttpClient.Builder()
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .build()
+    private val client = SharedHttp.newClient {
+        connectTimeout(20, TimeUnit.SECONDS)
+        readTimeout(25, TimeUnit.SECONDS)
+    }
 
     private val desktopUa =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -70,7 +68,7 @@ class GenericWebParser {
                     videoUrl = video,
                     coverUrl = cover,
                     source = "web",
-                )
+                ).withSecureUrls()
             }
 
             val images = collectImages(html, base)
@@ -83,7 +81,7 @@ class GenericWebParser {
                 images = images,
                 coverUrl = cover ?: images.first(),
                 source = "web",
-            )
+            ).withSecureUrls()
         }
     }
 

@@ -183,10 +183,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val updateDownloader = UpdateDownloader(application, viewModelScope)
     val updateDownloadStatus = updateDownloader.status
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .build()
+    private val httpClient = com.linkgrab.app.data.api.SharedHttp.newClient {
+        connectTimeout(30, TimeUnit.SECONDS)
+        readTimeout(60, TimeUnit.SECONDS)
+    }
 
     private companion object {
         /** 下载 CDN 媒体时使用的浏览器 UA（原来那个缺少 Chrome 尾巴，容易被 CDN 拒）。 */
@@ -825,17 +825,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resumeTask(context: Context, id: Long) {
-        pauseFlags.remove(id) // 清掉可能残留的旗标（暂停瞬间任务恰好完结等边界）
-        cancelFlags.remove(id)
         viewModelScope.launch {
-            updateTask(id) {
-                if (it.status == DownloadStatus.Paused || it.status == DownloadStatus.Failed) {
-                    // 手动重试重新给满自动重试额度
-                    it.copy(status = DownloadStatus.Queued, error = null, retryCount = 0)
-                } else it
+            // 单协程原子状态校验：防止双击继续或暂停未退完时并发写同一个 partialUri
+            val canStart = taskMutex.withLock {
+                val existing = _downloadTasks.value.firstOrNull { it.id == id } ?: return@withLock false
+                if (existing.status != DownloadStatus.Paused && existing.status != DownloadStatus.Failed) {
+                    return@withLock false
+                }
+                pauseFlags.remove(id)
+                cancelFlags.remove(id)
+                _downloadTasks.value = _downloadTasks.value.map {
+                    if (it.id == id) {
+                        // 手动重试重新给满自动重试额度
+                        it.copy(status = DownloadStatus.Queued, error = null, retryCount = 0)
+                    } else it
+                }
+                true
+            }
+            if (canStart) {
+                runDownloadTask(context, id, fileIndex = 0, fileTotal = 1)
             }
         }
-        viewModelScope.launch { runDownloadTask(context, id, fileIndex = 0, fileTotal = 1) }
     }
 
     /** 通知栏「取消」：把本批还在排队/下着的任务全部标取消。 */
@@ -883,21 +893,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * 队列 worker：执行单个任务，直到 Success/Failed/Paused/Canceled。
      * [fileIndex]/[fileTotal] 用于跨文件聚合进度；单独恢复的任务传 0/1。
      */
-    private suspend fun runDownloadTask(context: Context, taskId: Long, fileIndex: Int, fileTotal: Int) {
-        val task = taskMutex.withLock { _downloadTasks.value.firstOrNull { it.id == taskId } } ?: return
-        if (task.status == DownloadStatus.Success || task.status == DownloadStatus.Canceled) return
-        if (pauseFlags.remove(taskId)) {
-            updateTask(taskId) { it.copy(status = DownloadStatus.Paused) }
-            return
-        }
-        if (cancelFlags.remove(taskId)) {
-            task.partialUri?.let { uri ->
-                runCatching { context.contentResolver.delete(android.net.Uri.parse(uri), null, null) }
+    /** 原子读取并清掉任务最新创建的 partialUri，再删除对应的半成品文件。 */
+    private suspend fun deleteLatestPartial(
+        context: Context,
+        taskId: Long,
+        transform: (DownloadTaskItem) -> DownloadTaskItem,
+    ) {
+        val uriToDelete = taskMutex.withLock {
+            val current = _downloadTasks.value.firstOrNull { it.id == taskId }?.partialUri
+            _downloadTasks.value = _downloadTasks.value.map {
+                if (it.id == taskId) transform(it).copy(partialUri = null) else it
             }
-            updateTask(taskId) { it.copy(status = DownloadStatus.Canceled, partialUri = null) }
+            current
+        }
+        uriToDelete?.let { uri ->
+            runCatching { context.contentResolver.delete(android.net.Uri.parse(uri), null, null) }
+        }
+    }
+
+    private suspend fun runDownloadTask(context: Context, taskId: Long, fileIndex: Int, fileTotal: Int) {
+        val task = taskMutex.withLock {
+            val existing = _downloadTasks.value.firstOrNull { it.id == taskId } ?: return@withLock null
+            if (existing.status == DownloadStatus.Success ||
+                existing.status == DownloadStatus.Canceled ||
+                existing.status == DownloadStatus.Downloading
+            ) {
+                return@withLock null
+            }
+            if (pauseFlags.remove(taskId)) {
+                _downloadTasks.value = _downloadTasks.value.map {
+                    if (it.id == taskId) it.copy(status = DownloadStatus.Paused) else it
+                }
+                return@withLock null
+            }
+            if (cancelFlags.remove(taskId)) {
+                return@withLock existing.copy(status = DownloadStatus.Canceled)
+            }
+            _downloadTasks.value = _downloadTasks.value.map {
+                if (it.id == taskId) it.copy(status = DownloadStatus.Downloading, error = null) else it
+            }
+            existing
+        } ?: return
+        if (task.status == DownloadStatus.Canceled) {
+            deleteLatestPartial(context, taskId) { it.copy(status = DownloadStatus.Canceled) }
             return
         }
-        updateTask(taskId) { it.copy(status = DownloadStatus.Downloading, error = null) }
         try {
             if (task.motionImageUrl != null) runMotionPhotoTask(context, task)
             else if (task.isVideo) runVideoTask(context, task, fileIndex, fileTotal)
@@ -906,21 +946,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // 半成品保留（IS_PENDING=1 不会出现在相册），续传从这里开始
             updateTask(taskId) { it.copy(status = DownloadStatus.Paused) }
         } catch (e: TaskCanceledSignal) {
-            updateTask(taskId) { it.copy(partialUri = null, status = DownloadStatus.Canceled) }
+            // 读取任务最新的 partialUri（而不是开跑前捕获的旧值），避免残留 IS_PENDING 半成品
+            deleteLatestPartial(context, taskId) { it.copy(status = DownloadStatus.Canceled) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             // 网络抖动很常见：自动退避重试两次，仍失败才交给用户。
             // 只重试网络类错误 —— 403/404 再试也不会变好，白等十几秒。
             if (task.retryCount < MAX_AUTO_RETRIES && e.isRetryableDownloadError()) {
-                task.partialUri?.let { uri ->
-                    runCatching { context.contentResolver.delete(android.net.Uri.parse(uri), null, null) }
-                }
-                updateTask(taskId) {
+                deleteLatestPartial(context, taskId) {
                     it.copy(
                         status = DownloadStatus.Queued,
                         retryCount = task.retryCount + 1,
-                        partialUri = null,
                         downloadedBytes = 0,
                         progress = 0,
                         error = null,
@@ -930,12 +967,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 runDownloadTask(context, taskId, fileIndex, fileTotal)
                 return
             }
-            // 失败时丢弃半成品（与旧版行为一致），Failed 可手动重试
-            task.partialUri?.let { uri ->
-                runCatching { context.contentResolver.delete(android.net.Uri.parse(uri), null, null) }
-            }
-            updateTask(taskId) {
-                it.copy(status = DownloadStatus.Failed, partialUri = null, error = e.message ?: "下载失败")
+            // 失败时丢弃最新半成品（与旧版行为一致），Failed 可手动重试
+            deleteLatestPartial(context, taskId) {
+                it.copy(status = DownloadStatus.Failed, error = e.message ?: "下载失败")
             }
         }
     }
@@ -1019,7 +1053,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 uriString = uri.toString()
                 updateTask(task.id) { it.copy(partialUri = uriString, downloadedBytes = 0) }
             }
-            val totalBytes = if (appendMode) written + body.contentLength() else body.contentLength()
+            val contentLength = body.contentLength()
+            val totalBytes = if (contentLength >= 0L) {
+                if (appendMode) written + contentLength else contentLength
+            } else {
+                -1L
+            }
 
             val out = resolver.openOutputStream(uri!!, if (appendMode) "wa" else "w")
                 ?: throw Exception("Failed to open output stream")
@@ -1106,11 +1145,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: TaskCanceledSignal) {
                 throw e
             } catch (e: Exception) {
-                // 该候选失败：丢弃半成品，从下一个候选重来
-                task.partialUri?.let { uri ->
-                    runCatching { context.contentResolver.delete(android.net.Uri.parse(uri), null, null) }
-                }
-                updateTask(task.id) { it.copy(partialUri = null, candidateIndex = 0, downloadedBytes = 0) }
+                // 该候选失败：丢弃最新半成品，从下一个候选重来
+                deleteLatestPartial(context, task.id) { it.copy(candidateIndex = 0, downloadedBytes = 0) }
                 lastError = e
             }
         }
@@ -1185,7 +1221,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 uriString = uri.toString()
                 updateTask(task.id) { it.copy(partialUri = uriString, downloadedBytes = 0) }
             }
-            val totalBytes = if (appendMode) written + body.contentLength() else body.contentLength()
+            val contentLength = body.contentLength()
+            val totalBytes = if (contentLength >= 0L) {
+                if (appendMode) written + contentLength else contentLength
+            } else {
+                -1L
+            }
 
             val out = resolver.openOutputStream(uri!!, if (appendMode) "wa" else "w")
                 ?: throw Exception("Failed to open output stream")

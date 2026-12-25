@@ -20,12 +20,7 @@ import java.util.regex.Pattern
  */
 class UcmaoParser {
 
-    private val client = OkHttpClient.Builder()
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-        .build()
+    private val client = SharedHttp.client
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -93,9 +88,7 @@ class UcmaoParser {
     private suspend fun parseXiaohongshu(text: String): MediaResult {
         val apiResult = callApi(text)
 
-        val images = mutableListOf<String>()
-        apiResult.cover_url?.let { images.add(it) }
-        apiResult.video_url?.let { images.add(it) }
+        val images = if (apiResult.video_url != null) emptyList() else listOfNotNull(apiResult.cover_url)
 
         return MediaResult(
             type = if (apiResult.video_url != null) MediaType.VIDEO else MediaType.IMAGE,
@@ -117,7 +110,11 @@ class UcmaoParser {
         val key = timestampToKey(tsStr)
         val encryptedText = vigenereEncrypt(originalText, key)
 
-        val requestBody = """{"text":"$text"}""".toRequestBody("application/json".toMediaType())
+        val payload = json.encodeToString(
+            kotlinx.serialization.json.JsonObject.serializer(),
+            kotlinx.serialization.json.JsonObject(mapOf("text" to kotlinx.serialization.json.JsonPrimitive(text))),
+        )
+        val requestBody = payload.toRequestBody("application/json".toMediaType())
 
         val request = Request.Builder()
             .url(API_URL)

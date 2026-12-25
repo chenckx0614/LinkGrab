@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
@@ -28,10 +29,12 @@ import com.haooz.nexioui.overlaydialog.LocalNexioRootDialogStates
 import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
 import com.haooz.nexioui.overlaydialog.NexioDialogEntry
 import com.haooz.nexioui.overlaydialog.NexioPopupHost
+import com.haooz.softglass.GlassMaterialLevel
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.linkgrab.app.ui.navigation.AppNavigation
 import com.linkgrab.app.ui.navigation.Screen
+import com.linkgrab.app.ui.navigation.isCurrentRouteWebView
 import com.linkgrab.app.ui.theme.LinkGrabTheme
 import com.linkgrab.app.viewmodel.MainViewModel
 
@@ -46,6 +49,9 @@ class MainActivity : ComponentActivity() {
 
     /** 待跳转的路由（桌面快捷方式 / 小组件用 `linkgrab://history` 之类）。 */
     private val pendingRoute = mutableStateOf<String?>(null)
+
+    /** 冷启动 `linkgrab://parse` 时窗口尚未取得焦点，延后到 onWindowFocusChanged 再读剪贴板。 */
+    private var pendingClipboardParse = false
 
     /**
      * 返回事件分发器：nexioui 的弹层（下拉菜单）靠它接系统返回与预测性返回手势。
@@ -96,15 +102,31 @@ class MainActivity : ComponentActivity() {
                 // nexioui 的下拉面板不在原地画，而是挂进一个弹层列表，由宿主画在底栏之后。
                 // nexioui 的 Scaffold 会提供这个列表；LinkGrab 不用它的 Scaffold，这里自己给一份。
                 val popupStates = remember { mutableStateListOf<NexioDialogEntry>() }
-                // 弹窗玻璃的采样层：包住整个界面，但不含弹窗自己（否则会采到自己）。
-                // 半分辨率录制 —— 弹窗背后是 24dp 的模糊，看不出差别，blit 面积省到四分之一。
-                val dialogBackdrop = rememberLayerBackdrop(recordScale = 0.5f)
+                // 传自定义 onDraw 令 contentOnlyCapture = false：录制 0.5× 采样层后
+                // 仍走原始 1× drawContent()，消除首帧半分辨率缩放闪烁；
+                // 仅在有弹层、非 WebView 页面且开启材质时挂载，按稳定 key 录一帧。
+                val dialogOnDraw: ContentDrawScope.() -> Unit = remember { { drawContent() } }
+                val dialogBackdrop = rememberLayerBackdrop(recordScale = 0.5f, onDraw = dialogOnDraw)
+                val onWebViewRoute = isCurrentRouteWebView()
+                val glassEnabled = (material ?: GlassMaterialLevel.SOFT) != GlassMaterialLevel.NONE
+                val captureDialogBackdrop = popupStates.isNotEmpty() && !onWebViewRoute && glassEnabled
+                val dialogRecordKey = remember(captureDialogBackdrop, popupStates.size, colorMode, material, monetColor) {
+                    if (captureDialogBackdrop) listOf(popupStates.size, colorMode, material, monetColor) else null
+                }
+                val dialogBackdropModifier = if (captureDialogBackdrop) {
+                    Modifier.layerBackdrop(
+                        backdrop = dialogBackdrop,
+                        recordKey = dialogRecordKey,
+                    )
+                } else {
+                    Modifier
+                }
                 CompositionLocalProvider(
                     LocalNexioRootDialogStates provides popupStates,
                     LocalOverlayDialogBackdrop provides dialogBackdrop,
                 ) {
                     Box(Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxSize().layerBackdrop(dialogBackdrop)) {
+                        Box(Modifier.fillMaxSize().then(dialogBackdropModifier)) {
                             AppNavigation(
                                 viewModel = viewModel,
                                 initialShareText = shareText,
@@ -126,6 +148,24 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && pendingClipboardParse) {
+            pendingClipboardParse = false
+            consumeClipboardParse()
+        }
+    }
+
+    private fun consumeClipboardParse() {
+        val text = readClipboard()
+        if (text.isNullOrBlank()) {
+            // 剪贴板里没有东西：回首页，别停在空白页
+            pendingRoute.value = Screen.MainTabs.route
+        } else {
+            pendingShareText.value = text
+        }
+    }
+
     /**
      * 三类入口统一在这里分发：
      * 1. 桌面快捷方式 / 小组件：`linkgrab://parse`（读剪贴板解析）、`linkgrab://history`
@@ -137,12 +177,11 @@ class MainActivity : ComponentActivity() {
         if (uri != null && uri.scheme == LINKGRAB_SCHEME) {
             when (uri.host) {
                 "parse" -> {
-                    val text = readClipboard()
-                    if (text.isNullOrBlank()) {
-                        // 剪贴板里没有东西：回首页，别停在空白页
-                        pendingRoute.value = Screen.MainTabs.route
+                    // Android 10+ 无窗口焦点时读剪贴板恒为 null，冷启动先挂起等获焦再读
+                    if (hasWindowFocus()) {
+                        consumeClipboardParse()
                     } else {
-                        pendingShareText.value = text
+                        pendingClipboardParse = true
                     }
                 }
                 "history" -> pendingRoute.value = Screen.History.route
@@ -164,10 +203,7 @@ class MainActivity : ComponentActivity() {
     private fun getShareText(intent: Intent?): String? {
         return when (intent?.action) {
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
-            Intent.ACTION_PROCESS_TEXT -> {
-                val c = intent.getCharExtra(Intent.EXTRA_PROCESS_TEXT, ' ')
-                if (c != ' ') c.toString() else null
-            }
+            Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
             Intent.ACTION_VIEW -> intent.data?.toString()
             else -> null
         }

@@ -66,6 +66,8 @@ internal fun ConvertPage(
     val headerBackdrop = rememberLayerBackdrop()
     val scrollState = rememberScrollState()
     val headerScrolled = scrollState.value > pageHeaderScrollThresholdPx()
+    val headerLayerActive = com.linkgrab.app.ui.glass.glassRecordingActive() &&
+        com.linkgrab.app.ui.theme.rememberBackdropLayerActive(headerScrolled)
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     Scaffold(
@@ -73,30 +75,37 @@ internal fun ConvertPage(
         containerColor = iosBackground(),
     ) { _ ->
         Box(Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
+            // 采样层包住全屏且垫上背景色，确保吸顶栏区域也被正确录制、回顶淡出不闪烁
+            Box(
+                Modifier
                     .fillMaxSize()
-                    .padding(top = topInset + pageHeaderHeight())
-                    .padding(horizontal = 20.dp)
-                    .layerBackdrop(headerBackdrop)
-                    .verticalScroll(scrollState),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .then(if (headerLayerActive) Modifier.layerBackdrop(headerBackdrop) else Modifier)
+                    .background(iosBackground()),
             ) {
-                Spacer(Modifier.height(20.dp))
-                IOS26IconCapsule(emoji, iosBlue())
-                Spacer(Modifier.height(20.dp))
-                Text(
-                    text = title,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = iosLabel(),
-                    letterSpacing = (-0.4).sp,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(text = subtitle, color = iosSecondaryLabel(), fontSize = 14.sp)
-                Spacer(Modifier.height(24.dp))
-                content()
-                Spacer(Modifier.height(40.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(top = topInset + pageHeaderHeight())
+                        .padding(horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Spacer(Modifier.height(20.dp))
+                    IOS26IconCapsule(emoji, iosBlue())
+                    Spacer(Modifier.height(20.dp))
+                    Text(
+                        text = title,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = iosLabel(),
+                        letterSpacing = (-0.4).sp,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(text = subtitle, color = iosSecondaryLabel(), fontSize = 14.sp)
+                    Spacer(Modifier.height(24.dp))
+                    content()
+                    Spacer(Modifier.height(40.dp))
+                }
             }
             IOS26BlurHeader(
                 title = title,

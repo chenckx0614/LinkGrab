@@ -75,9 +75,13 @@ fun IOS26GlassDialog(
     show: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 无材质档没有东西可采样，直接走实色面板
+    // 无材质档或当前为 WebView 页面（根部采样层未录制 WebView）时直接走实色面板
     val solid = LocalGlassMaterialLevel.current == GlassMaterialLevel.NONE
-    val backdrop = LocalOverlayDialogBackdrop.current
+    val backdrop = if (com.linkgrab.app.ui.navigation.isCurrentRouteWebView()) {
+        null
+    } else {
+        LocalOverlayDialogBackdrop.current
+    }
     OverlayDialog(
         show = show,
         modifier = modifier,

@@ -37,12 +37,7 @@ class KuwoMusicParser {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 
-    private val client = OkHttpClient.Builder()
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build()
+    private val client = SharedHttp.client
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -104,10 +99,10 @@ class KuwoMusicParser {
                     rid = rid,
                     title = titleFromLrc ?: titleFromText ?: "",
                     artist = artistFromLrc ?: "",
-                    coverUrl = cover,
+                    coverUrl = cover?.let(com.linkgrab.app.data.model.MediaResult::secureUrl),
                     lyric = lyric,
-                    playUrl128k = url128,
-                    playUrl320k = url320,
+                    playUrl128k = url128?.let(com.linkgrab.app.data.model.MediaResult::secureUrl),
+                    playUrl320k = url320?.let(com.linkgrab.app.data.model.MediaResult::secureUrl),
                 )
             )
         } catch (e: Exception) {

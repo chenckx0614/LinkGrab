@@ -104,7 +104,11 @@ fun MusicScreen(onBack: () -> Unit) {
         result = null
         CoroutineScope(Dispatchers.Main).launch {
             val r = parser.parse(input)
-            r.onSuccess { result = it }
+            r.onSuccess {
+                result = it
+                // 按解析结果自动选中可用音质，避免网易云/QQ 音乐默认卡在无地址的档位
+                quality = if (it.playUrl320k != null) "320k" else "128k"
+            }
                 .onFailure { error = it.message ?: "解析失败" }
             parsing = false
         }
@@ -114,6 +118,8 @@ fun MusicScreen(onBack: () -> Unit) {
     val scrollState = rememberScrollState()
     val headerScrolled = scrollState.value >
         pageHeaderScrollThresholdPx()
+    val headerLayerActive = com.linkgrab.app.ui.glass.glassRecordingActive() &&
+        com.linkgrab.app.ui.theme.rememberBackdropLayerActive(headerScrolled)
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     Scaffold(
@@ -121,13 +127,18 @@ fun MusicScreen(onBack: () -> Unit) {
         containerColor = iosBackground(),
     ) { _ ->
         Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (headerLayerActive) Modifier.layerBackdrop(headerBackdrop) else Modifier)
+                    .background(iosBackground()),
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .verticalScroll(scrollState)
                     .padding(top = topInset + pageHeaderHeight())
-                    .padding(horizontal = 20.dp)
-                    .layerBackdrop(headerBackdrop)
-                    .verticalScroll(scrollState),
+                    .padding(horizontal = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Spacer(Modifier.height(20.dp))
@@ -222,9 +233,9 @@ fun MusicScreen(onBack: () -> Unit) {
                             }
                         }
 
-                        // 音质选择：320k 拿不到时只留 128k。
+                        // 音质选择：只展示真正有直链的档位。
                         val available = qualityOptions.filter { (q, _) ->
-                            q == "128k" || music.playUrl320k != null
+                            if (q == "128k") music.playUrl128k != null else music.playUrl320k != null
                         }
                         if (available.size > 1) {
                             Spacer(Modifier.height(16.dp))
@@ -275,8 +286,11 @@ fun MusicScreen(onBack: () -> Unit) {
                                 else -> "下载 $quality"
                             },
                             onClick = {
-                                val url = if (quality == "320k") music.playUrl320k
-                                    ?: music.playUrl128k else music.playUrl128k
+                                val url = if (quality == "320k") {
+                                    music.playUrl320k ?: music.playUrl128k
+                                } else {
+                                    music.playUrl128k ?: music.playUrl320k
+                                }
                                 if (url != null && !downloading) {
                                     downloading = true
                                     CoroutineScope(Dispatchers.IO).launch {
@@ -318,6 +332,7 @@ fun MusicScreen(onBack: () -> Unit) {
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
                 Spacer(Modifier.height(40.dp))
+            }
             }
 
             IOS26BlurHeader(
@@ -375,13 +390,12 @@ private suspend fun downloadMusic(
     url: String,
     music: MusicResult,
 ) = withContext(Dispatchers.IO) {
-    val client = OkHttpClient.Builder()
-        .followRedirects(true)
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .build()
+    val client = com.linkgrab.app.data.api.SharedHttp.newClient {
+        connectTimeout(20, TimeUnit.SECONDS)
+        readTimeout(60, TimeUnit.SECONDS)
+    }
     val request = Request.Builder()
-        .url(url)
+        .url(com.linkgrab.app.data.model.MediaResult.secureUrl(url))
         .header(
             "User-Agent",
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -407,26 +421,24 @@ private suspend fun downloadMusic(
     val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, contentValues)
         ?: throw Exception("无法创建文件")
 
-    client.newCall(request).execute().use { resp ->
-        if (!resp.isSuccessful) {
-            resolver.delete(uri, null, null)
-            throw Exception("下载失败（HTTP ${resp.code}）")
+    try {
+        client.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw Exception("下载失败（HTTP ${resp.code}）")
+            }
+            val body = resp.body ?: throw Exception("空响应")
+            resolver.openOutputStream(uri)?.use { out ->
+                body.byteStream().use { input -> input.copyTo(out) }
+            } ?: throw Exception("无法写入文件")
         }
-        val body = resp.body ?: run {
-            resolver.delete(uri, null, null)
-            throw Exception("空响应")
-        }
-        resolver.openOutputStream(uri)?.use { out ->
-            body.byteStream().use { input -> input.copyTo(out) }
-        } ?: run {
-            resolver.delete(uri, null, null)
-            throw Exception("无法写入文件")
-        }
-    }
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        contentValues.clear()
-        contentValues.put(MediaStore.Audio.Media.IS_PENDING, 0)
-        resolver.update(uri, contentValues, null, null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            contentValues.clear()
+            contentValues.put(MediaStore.Audio.Media.IS_PENDING, 0)
+            resolver.update(uri, contentValues, null, null)
+        }
+    } catch (e: Throwable) {
+        runCatching { resolver.delete(uri, null, null) }
+        throw e
     }
 }

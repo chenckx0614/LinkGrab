@@ -138,10 +138,8 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                             ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (courseTable) {
-                            SettingsEntryIcon(SettingsAccent.Blue, NexioIcons.Download)
-                            Spacer(Modifier.width(16.dp))
-                        }
+                        SettingsEntryIcon(SettingsAccent.Blue, NexioIcons.Download)
+                        Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
                             Text("同时下载", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = iosLabel())
                             Text("并发数，下一批下载生效", fontSize = 14.sp, color = iosSecondaryLabel(), modifier = Modifier.padding(top = 2.dp))

@@ -63,13 +63,9 @@ class WeiboParser {
             loadForRequest(url).joinToString("; ") { "${it.name}=${it.value}" }
     }
 
-    private val client = OkHttpClient.Builder()
-        .cookieJar(cookieJar)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build()
+    private val client = SharedHttp.newClient {
+        cookieJar(cookieJar)
+    }
 
     private val mobileUa =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 " +
