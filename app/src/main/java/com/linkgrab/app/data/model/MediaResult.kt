@@ -67,9 +67,12 @@ data class MediaResult(
     )
 
     companion object {
-        /** 仅升级协议，其余部分（含 CDN 签名与处理参数）原样保留。 */
-        fun secureUrl(url: String): String =
-            if (url.startsWith("http://", ignoreCase = true)) "https://${url.substring(7)}" else url
+        /** 升级协议并补全 `//` 协议相对链接，其余部分（含 CDN 签名与处理参数）原样保留。 */
+        fun secureUrl(url: String): String = when {
+            url.startsWith("//") -> "https:$url"
+            url.startsWith("http://", ignoreCase = true) -> "https://${url.substring(7)}"
+            else -> url
+        }
     }
 }
 

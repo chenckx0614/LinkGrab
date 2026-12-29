@@ -152,18 +152,18 @@ class XhsParser {
             ?: root["noteDetailMap"]?.jsonObject?.let { return parseNoteDetailMap(it) }
             ?: return null
 
-        val noteId = noteBlock.string("currentNoteId")
-        if (noteId.isNullOrEmpty() || noteId == "undefined") return null
-
         val detailMap = noteBlock["noteDetailMap"]?.jsonObject ?: return null
+        val noteId = noteBlock.string("currentNoteId")
+            ?.takeIf { it.isNotEmpty() && it != "undefined" }
 
-        val data = detailMap[noteId]?.jsonObject?.get("note")?.jsonObject
-            ?: detailMap.entries.firstOrNull { (k, v) ->
-                k.startsWith(noteId) && (v as? JsonObject)?.get("note") != null
-            }?.value?.jsonObject?.get("note")?.jsonObject
-            ?: detailMap.entries.firstOrNull { (_, v) ->
-                (v as? JsonObject)?.get("note") != null
-            }?.value?.jsonObject?.get("note")?.jsonObject
+        val data = noteId?.let { id ->
+            detailMap[id]?.jsonObject?.get("note")?.jsonObject
+                ?: detailMap.entries.firstOrNull { (k, v) ->
+                    k.startsWith(id) && (v as? JsonObject)?.get("note") != null
+                }?.value?.jsonObject?.get("note")?.jsonObject
+        } ?: detailMap.entries.firstOrNull { (_, v) ->
+            (v as? JsonObject)?.get("note") != null
+        }?.value?.jsonObject?.get("note")?.jsonObject
             ?: return null
 
         return buildMediaResult(data)
@@ -207,15 +207,16 @@ class XhsParser {
         val images = mutableListOf<String>()
         val livePhotos = mutableMapOf<Int, List<String>>()
 
-        data["imageList"]?.jsonArray?.forEachIndexed { index, imgEl ->
-            val img = imgEl.jsonObject
-            val imageUrl = pickImageUrl(img) ?: return@forEachIndexed
+        data["imageList"]?.jsonArray?.forEach { imgEl ->
+            val img = imgEl as? JsonObject ?: return@forEach
+            val imageUrl = pickImageUrl(img) ?: return@forEach
+            val targetIndex = images.size
             images.add(imageUrl)
 
             // 实况照片：多路探测，保留全部候选地址供下载时回退
             val liveUrls = pickLivePhotoCandidates(img)
             if (liveUrls.isNotEmpty()) {
-                livePhotos[index] = liveUrls
+                livePhotos[targetIndex] = liveUrls
             }
         }
 
@@ -602,17 +603,19 @@ class XhsParser {
                 coverUrl = cover,
                 author = author,
                 source = "xiaohongshu",
-            )
+            ).withSecureUrls()
         }
 
         // ---- image note ----
         val images = mutableListOf<String>()
         val livePhotos = mutableMapOf<Int, List<String>>()
-        imageList?.forEachIndexed { index, el ->
-            val img = el.jsonObject
-            pickFeedImageUrl(img)?.let { images.add(it) }
+        imageList?.forEach { el ->
+            val img = el as? JsonObject ?: return@forEach
+            val imgUrl = pickFeedImageUrl(img) ?: return@forEach
+            val targetIndex = images.size
+            images.add(imgUrl)
             val liveUrls = pickFeedLiveCandidates(img)
-            if (liveUrls.isNotEmpty()) livePhotos[index] = liveUrls
+            if (liveUrls.isNotEmpty()) livePhotos[targetIndex] = liveUrls
         }
         if (images.isEmpty()) return null
         return MediaResult(
@@ -623,12 +626,14 @@ class XhsParser {
             livePhotos = livePhotos,
             author = author,
             source = "xiaohongshu",
-        )
+        ).withSecureUrls()
     }
 
-    /** feed 接口图片地址清洗：/sns-webp 是压缩格式，/sns-img 是原图存储；`!` 后缀是处理参数。 */
-    private fun cleanFeedImageUrl(url: String): String {
-        var u = url.replace("/sns-webp/", "/sns-img/")
+    /** feed 接口图片地址清洗：复用无签名原图换算（sns-webpic → sns-img），并兜底截 `!` 后缀。 */
+    private fun cleanFeedImageUrl(url: String, fileId: String? = null): String {
+        val upgraded = originalImageUrl(url, fileId)
+        if (upgraded != MediaResult.secureUrl(url)) return upgraded
+        var u = upgraded.replace("/sns-webp/", "/sns-img/")
         val bang = u.indexOf('!')
         // 只截文件名之后的 ! 后缀（如 xxx.jpg!webp），别误伤路径里合法的字符
         if (bang > u.lastIndexOf('/')) u = u.substring(0, bang)
@@ -636,6 +641,7 @@ class XhsParser {
     }
 
     private fun pickFeedImageUrl(img: JsonObject): String? {
+        val fileId = img.string("file_id") ?: img.string("fileId")
         // info_list 按场景挑：WB_ORIGIN 原图 → WB_DFT 默认 → 任意一个
         val infoList = img["info_list"]?.jsonArray
         if (infoList != null && infoList.isNotEmpty()) {
@@ -643,55 +649,28 @@ class XhsParser {
             val preferred = scenes.firstOrNull { it.string("image_scene")?.contains("WB_ORIGIN") == true }
                 ?: scenes.firstOrNull { it.string("image_scene")?.contains("WB_DFT") == true }
                 ?: scenes.first()
-            preferred.string("url")?.takeIf { it.isNotBlank() }?.let { return cleanFeedImageUrl(it) }
+            preferred.string("url")?.takeIf { it.isNotBlank() }?.let { return cleanFeedImageUrl(it, fileId) }
         }
         val direct = img.string("url")
             ?: img.string("url_default") ?: img.string("urlDefault")
             ?: img.string("url_pre") ?: img.string("urlPre")
-        return direct?.takeIf { it.isNotBlank() }?.let { cleanFeedImageUrl(it) }
+        return direct?.takeIf { it.isNotBlank() }?.let { cleanFeedImageUrl(it, fileId) }
     }
 
     private fun pickFeedVideoUrl(stream: JsonObject?): String? {
         if (stream == null) return null
-        for (codec in listOf("h264", "h265", "av1", "h266")) {
-            val entry = stream[codec]?.jsonArray?.firstOrNull()?.jsonObject ?: continue
-            val url = entry.string("master_url") ?: entry.string("masterUrl")
-            if (!url.isNullOrEmpty()) return url
+        for (codec in listOf("h264", "h265", "hevc", "av1", "h266")) {
+            val entries = stream[codec] as? JsonArray ?: continue
+            for (el in entries) {
+                val entry = el as? JsonObject ?: continue
+                val url = entry.string("master_url") ?: entry.string("masterUrl")
+                if (!url.isNullOrEmpty()) return url
+            }
         }
         return null
     }
 
-    private fun pickFeedLiveCandidates(img: JsonObject): List<String> {
-        val flag = img.anyKey("live_photo", "livePhoto")
-        val flagged = when (flag) {
-            is JsonPrimitive -> flag.contentOrNull?.toBooleanStrictOrNull() ?: false
-            null -> false
-            else -> true
-        }
-        val hasStream = img["stream"] != null || img["video"] != null ||
-            img.string("live_photo_url") != null || img.string("livePhotoUrl") != null
-        if (!flagged && !hasStream) return emptyList()
-
-        val candidates = mutableListOf<String>()
-        fun addEntry(entry: JsonObject?) {
-            entry?.string("master_url")?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
-            entry?.string("masterUrl")?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
-            entry?.anyKey("backup_urls", "backupUrls")?.jsonArray
-                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                ?.filter { it.isNotBlank() }
-                ?.let { candidates.addAll(it) }
-        }
-        val streamObj = img["stream"]?.jsonObject
-        if (streamObj != null) {
-            for (codec in listOf("h264", "h265", "av1")) {
-                addEntry(streamObj[codec]?.jsonArray?.firstOrNull()?.jsonObject)
-            }
-        }
-        img["video"]?.jsonObject?.string("url")?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
-        img.string("live_photo_url")?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
-        img.string("livePhotoUrl")?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
-        return candidates.distinct()
-    }
+    private fun pickFeedLiveCandidates(img: JsonObject): List<String> = pickLivePhotoCandidates(img)
 
     private fun JsonObject.anyKey(vararg keys: String): JsonElement? {
         for (key in keys) this[key]?.let { return it }
@@ -709,13 +688,75 @@ class XhsParser {
         return parseInitialStateRoot(root)?.takeIf { it.hasContent }
     }
 
+    private val jsConstructorValue = Regex(
+        """(?<=[:\[,])\s*new\s+(?:Set|Map|Date|RegExp|WeakSet|WeakMap)\s*\([^)]*\)""",
+    )
+    private val jsSpecialNumber = Regex("""(?<=[:\[,])\s*(?:NaN|-?Infinity)(?=\s*[,}\]])""")
+
+    private fun sanitizeJsState(raw: String): String {
+        val s1 = undefinedValue.replace(raw, "null")
+        val s2 = jsConstructorValue.replace(s1, "null")
+        return jsSpecialNumber.replace(s2, "null")
+    }
+
+    /**
+     * 当整棵 `window.__INITIAL_STATE__` 因无关分支（如 `noteFeedback.pendingNoteIds: new Set([])`）
+     * 含非 JSON 语法导致整体解析失败时，按花括号配对精准抠出 `"noteDetailMap":{...}` 子对象单独解析，
+     * 彻底隔离无关节点的语法变动。
+     */
+    private fun extractBalancedObjectAfterKey(raw: String, key: String): String? {
+        val marker = "\"$key\""
+        var searchFrom = 0
+        while (searchFrom < raw.length) {
+            val keyPos = raw.indexOf(marker, searchFrom)
+            if (keyPos < 0) return null
+            var i = keyPos + marker.length
+            while (i < raw.length && raw[i].isWhitespace()) i++
+            if (i >= raw.length || raw[i] != ':') {
+                searchFrom = keyPos + marker.length
+                continue
+            }
+            i++
+            while (i < raw.length && raw[i].isWhitespace()) i++
+            if (i >= raw.length || raw[i] != '{') {
+                searchFrom = i
+                continue
+            }
+            val start = i
+            var depth = 0
+            var inString = false
+            var escaped = false
+            while (i < raw.length) {
+                val c = raw[i]
+                if (inString) {
+                    if (escaped) escaped = false
+                    else if (c == '\\') escaped = true
+                    else if (c == '"') inString = false
+                } else {
+                    when (c) {
+                        '"' -> inString = true
+                        '{' -> depth++
+                        '}' -> {
+                            depth--
+                            if (depth == 0) return raw.substring(start, i + 1)
+                        }
+                    }
+                }
+                i++
+            }
+            return null
+        }
+        return null
+    }
+
     private fun parseStateObject(raw: String): JsonObject? {
         val normalized = raw.trim().trimStart('=').trim().trimEnd(';').trim()
+        val sanitized = sanitizeJsState(normalized)
 
         val candidates = buildList {
-            add(undefinedValue.replace(normalized, "null"))
-            val aggressive = normalized.replace(Regex("""\bundefined\b"""), "null")
-            if (aggressive != normalized) add(aggressive)
+            add(sanitized)
+            val aggressive = sanitized.replace(Regex("""\bundefined\b"""), "null")
+            if (aggressive != sanitized) add(aggressive)
         }
 
         for (candidate in candidates) {
@@ -723,16 +764,24 @@ class XhsParser {
                 json.parseToJsonElement(candidate).jsonObject
             }.getOrNull()?.let { return it }
         }
-        return null
+
+        // 兜底：跳过外围无关节点（如含任意 JS 表达式的其它 store），直接单抠 noteDetailMap
+        val detailMapRaw = extractBalancedObjectAfterKey(normalized, "noteDetailMap") ?: return null
+        val detailObj = runCatching {
+            json.parseToJsonElement(sanitizeJsState(detailMapRaw)).jsonObject
+        }.getOrNull() ?: return null
+        return JsonObject(mapOf("noteDetailMap" to detailObj))
     }
 
     private fun pickVideoUrl(stream: JsonObject?): String? {
         if (stream == null) return null
-        for (codec in listOf("h264", "h265", "av1", "h266")) {
-            val url = stream[codec]?.jsonArray
-                ?.firstOrNull()?.jsonObject
-                ?.string("masterUrl")
-            if (!url.isNullOrEmpty()) return url
+        for (codec in listOf("h264", "h265", "hevc", "av1", "h266")) {
+            val entries = stream[codec] as? JsonArray ?: continue
+            for (el in entries) {
+                val entry = el as? JsonObject ?: continue
+                val url = entry.string("masterUrl") ?: entry.string("master_url")
+                if (!url.isNullOrEmpty()) return url
+            }
         }
         return null
     }
@@ -786,50 +835,75 @@ class XhsParser {
 
     /**
      * 实况照片的视频地址候选列表，按可靠性排序：
-     * stream.h264 → stream.h265/av1 → video.url → livePhotoUrl / livePhotoMedia。
+     * stream.{h264,h265,hevc,av1,h266} → video.media.stream / media.stream →
+     * video.url → livePhotoUrl / live_photo_url / livePhotoMedia → originVideoKey。
      *
-     * 每个 stream 条目还带 `backupUrls`，一并收进来 —— CDN 主地址可能 403
+     * 每个 stream 条目还带 `backupUrls` / `backup_urls`，一并收进来 —— CDN 主地址可能 403
      * 或签名过期，下载时按顺序回退，避免「实况保存报错」。
      */
     private fun pickLivePhotoCandidates(img: JsonObject): List<String> {
-        if (!isLivePhotoFlag(img)) return emptyList()
         val candidates = mutableListOf<String>()
 
         fun addStreamEntry(entry: JsonObject?) {
             val e = entry ?: return
-            e.string("masterUrl")?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
-            e["backupUrls"]?.jsonArray
+            (e.string("masterUrl") ?: e.string("master_url"))
+                ?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
+            (e.anyKey("backupUrls", "backup_urls") as? JsonArray)
                 ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
                 ?.filter { it.isNotBlank() }
                 ?.let { candidates.addAll(it) }
         }
 
-        // 1) imageList[].stream.{h264,h265,av1}
-        val streamObj = img["stream"]?.jsonObject
-        if (streamObj != null) {
-            for (codec in listOf("h264", "h265", "av1")) {
-                addStreamEntry(streamObj[codec]?.jsonArray?.firstOrNull()?.jsonObject)
+        fun collectFromStream(streamEl: JsonElement?) {
+            when (streamEl) {
+                is JsonObject -> {
+                    for (codec in listOf("h264", "h265", "hevc", "av1", "h266")) {
+                        val arr = streamEl[codec] as? JsonArray ?: continue
+                        arr.forEach { addStreamEntry(it as? JsonObject) }
+                    }
+                    // 兼容直接平铺在 stream 对象上的 masterUrl
+                    addStreamEntry(streamEl)
+                }
+                is JsonArray -> streamEl.forEach { addStreamEntry(it as? JsonObject) }
+                else -> Unit
             }
         }
 
-        // 2) imageList[].video.url
-        img["video"]?.jsonObject?.string("url")?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
+        // 1) imageList[].stream / media.stream / video.media.stream
+        collectFromStream(img["stream"])
+        collectFromStream((img["media"] as? JsonObject)?.get("stream"))
+        val videoObj = img["video"] as? JsonObject
+        collectFromStream((videoObj?.get("media") as? JsonObject)?.get("stream"))
+        collectFromStream(videoObj?.get("stream"))
 
-        // 3) imageList[].livePhotoUrl / livePhotoMedia
-        img.string("livePhotoUrl")?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
-        img["livePhotoMedia"]?.jsonObject?.string("url")?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
+        // 2) imageList[].video.url / livePhotoUrl / live_photo_url / livePhotoMedia
+        videoObj?.string("url")?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
+        (img.string("livePhotoUrl") ?: img.string("live_photo_url"))
+            ?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
+        (img.anyKey("livePhotoMedia", "live_photo_media") as? JsonObject)
+            ?.string("url")?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
 
+        // 3) originVideoKey 兜底（部分节点下发无水印 key）
+        val originKey = (videoObj?.get("consumer") as? JsonObject)?.let {
+            it.string("originVideoKey") ?: it.string("origin_video_key")
+        } ?: img.string("originVideoKey") ?: img.string("origin_video_key")
+        if (!originKey.isNullOrBlank()) {
+            candidates.add("https://sns-video-bd.xhscdn.com/${originKey.trimStart('/')}")
+        }
+
+        if (candidates.isEmpty() && !isLivePhotoFlag(img)) return emptyList()
         return candidates.distinct()
     }
 
     private fun isLivePhotoFlag(img: JsonObject): Boolean {
-        val livePhoto = img["livePhoto"]
+        val livePhoto = img.anyKey("livePhoto", "live_photo")
         if (livePhoto is JsonPrimitive) {
-            return livePhoto.contentOrNull?.toBooleanStrictOrNull() ?: false
+            val raw = livePhoto.contentOrNull?.trim()?.lowercase()
+            if (raw == "true" || raw == "1") return true
         }
-        // 有些节点 livePhoto 是对象，只要有 stream/video/livePhotoUrl 就算实况
         return img["stream"] != null || img["video"] != null ||
-            img.string("livePhotoUrl") != null || img["livePhotoMedia"] != null
+            img.string("livePhotoUrl") != null || img.string("live_photo_url") != null ||
+            img["livePhotoMedia"] != null
     }
 
     private fun extractTitle(html: String): String {

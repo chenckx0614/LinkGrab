@@ -29,6 +29,9 @@ data class UpdateLogItem(val version: String, val date: String, val changes: Lis
  * 一天里发好几个包时日志列表不再被版本号刷屏。
  */
 private val rawRecentLogs = listOf(
+    UpdateLogItem("4.0.4", "2026-12-29", listOf(
+        "修复小红书实况照片解析成单张静态图、无法保存的问题",
+    )),
     UpdateLogItem("4.0.3", "2026-12-25", listOf(
         "修复工具箱「奶蛙消消乐」等网页显示不出来的问题",
         "大幅减少后台无效的玻璃采样录制，全局共享网络连接池，整体更流畅省电",
