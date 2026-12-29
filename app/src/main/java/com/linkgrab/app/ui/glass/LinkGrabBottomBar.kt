@@ -1,58 +1,95 @@
 package com.linkgrab.app.ui.glass
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import com.haooz.nexioui.bottombar.BottomBar
+import com.haooz.nexioui.bottombar.BottomBarAction
+import com.haooz.nexioui.bottombar.BottomBarDefaults
 import com.haooz.nexioui.bottombar.BottomBarItem
 import com.haooz.softglass.GlassMaterialLevel
 import com.haooz.softglass.LocalGlassMaterialLevel
 import com.haooz.softglass.backdrop.GlassBackdrop
 
-/** 单个页签占屏宽的比例，与 nexioui [BottomBar] 的 `tabWidthFraction` 保持一致。 */
-private const val TAB_WIDTH_FRACTION = 0.21f
+/** 与 NexioUI / 课程表完全一致的底栏尺寸：每格占屏 0.21（2 格 = 42%）+ 10dp 间距 + 56dp 圆形设置钮。 */
+private const val TAB_WIDTH_FRACTION = BottomBarDefaults.TabWidthFraction
+private val ACTION_GAP = BottomBarDefaults.ActionGap
+private val BAR_HEIGHT = BottomBarDefaults.Height
 
 private val tabs = listOf(
     BottomBarItem(Icons.Default.Home, "首页"),
-    BottomBarItem(Icons.Default.Person, "我的"),
     BottomBarItem(Icons.Default.Build, "工具箱"),
 )
 
 /**
- * 主界面底栏，按材质档位分流：
+ * 主界面底栏：左侧 2 页签胶囊（首页 / 工具箱）+ 右侧独立圆形「设置」按钮。
  *
- * - **液态档**：3.1.0 那版液态玻璃底栏（[LiquidGlassBottomTabs]）——玻璃胶囊 + 染色捕获层
- *   + 采样双 backdrop 的折射滑块，按压/拖动时滑块带色散和 squash & stretch；
- * - **其余档位**（柔光 / 清透磨砂 / 无材质）：nexioui 的 [BottomBar]，选中只是滑块到位，图标颜色不变。
+ * 按材质档位分流：
+ * - **液态档**：[LiquidGlassBottomTabs] + [LiquidGlassCircleActionButton]；
+ * - **其余档位**（柔光 / 清透磨砂 / 无材质）：nexioui 的 [BottomBar]（自带独立右侧圆钮）。
  *
- * 两套底栏的页签、选中值和回调完全一致，切档当场换外观，不用重启。
+ * 右侧圆形设置钮通过 [onSettingsBoundsChanged] 上报窗口坐标，供设置二级页做一镜到底展开与收回。
  */
 @Composable
 fun LinkGrabBottomBar(
     selectedTabIndex: () -> Int,
     onTabSelected: (Int) -> Unit,
+    onOpenSettings: () -> Unit,
+    onSettingsBoundsChanged: (Rect) -> Unit,
     backdrop: GlassBackdrop,
     modifier: Modifier = Modifier,
+    hideSettingsButton: Boolean = false,
 ) {
     val index = selectedTabIndex().coerceIn(0, tabs.lastIndex)
     if (LocalGlassMaterialLevel.current == GlassMaterialLevel.LIQUID) {
-        LiquidGlassBottomTabs(
-            selectedTabIndex = { index },
-            onTabSelected = onTabSelected,
-            backdrop = backdrop,
-            tabsCount = tabs.size,
-            // 悬浮胶囊按「每格占屏 0.21」取宽（与 nexioui BottomBar 同一个密度），
-            // 不铺满：3 格 = 屏宽 63%，居中悬浮。通栏那种长度看着不像 iOS 的底栏。
-            modifier = modifier.fillMaxWidth(TAB_WIDTH_FRACTION * tabs.size),
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(BAR_HEIGHT),
+            contentAlignment = Alignment.Center,
         ) {
-            LiquidGlassBottomTab(Icons.Default.Home, "首页")
-            LiquidGlassBottomTab(Icons.Default.Person, "我的")
-            LiquidGlassBottomTab(Icons.Default.Build, "工具箱")
+            val pillWidth = maxWidth * TAB_WIDTH_FRACTION * tabs.size
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LiquidGlassBottomTabs(
+                    selectedTabIndex = { index },
+                    onTabSelected = onTabSelected,
+                    backdrop = backdrop,
+                    tabsCount = tabs.size,
+                    containerHeight = BAR_HEIGHT,
+                    modifier = Modifier.width(pillWidth),
+                ) {
+                    LiquidGlassBottomTab(Icons.Default.Home, "首页")
+                    LiquidGlassBottomTab(Icons.Default.Build, "工具箱")
+                }
+                Spacer(Modifier.width(ACTION_GAP))
+                LiquidGlassCircleActionButton(
+                    icon = Icons.Default.Settings,
+                    contentDescription = "设置",
+                    backdrop = backdrop,
+                    onClick = onOpenSettings,
+                    size = BAR_HEIGHT,
+                    modifier = Modifier
+                        .graphicsLayer { alpha = if (hideSettingsButton) 0f else 1f }
+                        .onGloballyPositioned {
+                            onSettingsBoundsChanged(it.boundsInWindow())
+                        },
+                )
+            }
         }
     } else {
         BottomBar(
@@ -61,6 +98,16 @@ fun LinkGrabBottomBar(
             onSelect = onTabSelected,
             backdrop = backdrop,
             modifier = modifier,
+            height = BAR_HEIGHT,
+            action = BottomBarAction(
+                icon = Icons.Default.Settings,
+                contentDescription = "设置",
+                onClick = onOpenSettings,
+            ),
+            onActionBoundsChanged = onSettingsBoundsChanged,
+            hideAction = hideSettingsButton,
+            actionGap = ACTION_GAP,
+            tabWidthFraction = TAB_WIDTH_FRACTION,
         )
     }
 }

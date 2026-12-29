@@ -16,8 +16,8 @@ android {
         applicationId = "com.linkgrab.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 441
-        versionName = "4.0.4"
+        versionCode = 442
+        versionName = "4.0.5"
     }
 
     // 永久签名：密钥在 app/linkgrab-sign.jks（已 gitignore），密码在 local.properties
@@ -165,4 +165,7 @@ dependencies {
 
     // ZXing core：从相册图片里识别二维码（纯 Java，约 0.5MB，不需要相机权限）
     implementation("com.google.zxing:core:3.5.3")
+
+    // 金标联盟（ITGSA）SharedView Kit：小米/OPPO/vivo/荣耀统一一镜到底动画接口（12KB）
+    implementation("gsai.sdk:sharedview-kit:1.0.0.5")
 }

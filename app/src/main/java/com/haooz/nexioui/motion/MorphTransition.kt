@@ -191,6 +191,9 @@ fun rememberMorphTransition(
     onBack: () -> Unit,
     interceptBack: () -> Boolean = { false },
     embedded: Boolean = false,
+    initialOpened: Boolean = false,
+    backEnabled: Boolean = true,
+    onOpenFinished: () -> Unit = {},
     autoStart: Boolean = true,
     predictiveBackEnabled: () -> Boolean = { true },
 ): MorphTransition {
@@ -198,7 +201,7 @@ fun rememberMorphTransition(
     val scope = rememberCoroutineScope()
     val hasCardBounds = cardWidth > 0f && cardHeight > 0f && screenWidth > 0f
 
-    val initial = if (embedded) 1f else 0f
+    val initial = if (embedded || initialOpened) 1f else 0f
     val animProgress = remember { Animatable(initial) }
     val animTransY = remember { Animatable(initial) }
     val scaleProgress = remember { Animatable(initial) }
@@ -227,6 +230,7 @@ fun rememberMorphTransition(
     // 宿主的 lambda 与几何值每帧都可能换实例，统一用 UpdatedState 取最新值
     val currentOnBackStart by rememberUpdatedState(onBackStart)
     val currentOnBack by rememberUpdatedState(onBack)
+    val currentOnOpenFinished by rememberUpdatedState(onOpenFinished)
     val currentInterceptBack by rememberUpdatedState(interceptBack)
     val currentPredictiveBackEnabled by rememberUpdatedState(predictiveBackEnabled)
     val cardLeftState = rememberUpdatedState(cardLeft)
@@ -281,7 +285,7 @@ fun rememberMorphTransition(
     }
 
     navigationBackState.handler(
-        enabled = !embedded,
+        enabled = !embedded && backEnabled,
         onBackCancelled = { settleBack() },
         onBackCompleted = {
             when {
@@ -336,22 +340,29 @@ fun rememberMorphTransition(
 
     LaunchedEffect(autoStart) {
         closeFromGesture = false
-        if (embedded) {
+        if (embedded || initialOpened) {
             scaleProgress.snapTo(1f)
             animProgress.snapTo(1f)
             animTransY.snapTo(1f)
+            currentOnOpenFinished()
             return@LaunchedEffect
         }
-        if (!hasCardBounds) return@LaunchedEffect
+        if (!hasCardBounds) {
+            currentOnOpenFinished()
+            return@LaunchedEffect
+        }
         // 原生取消/保存在展开开始前就到达时，别再把它拉回全屏
         if (animatingState.value) return@LaunchedEffect
         // 调用方还没放行：停在起点卡态，等它把源卡藏掉、快照拍好
         if (!autoStart) return@LaunchedEffect
         // 等一帧让静态首帧完整上屏，再从下一帧开始播放
         withFrameNanos { }
-        launch { scaleProgress.animateTo(1f, tween(OPEN_MILLIS, easing = OpenEase)) }
-        launch { animProgress.animateTo(1f, tween(OPEN_MILLIS, easing = OpenEase)) }
-        launch { animTransY.animateTo(1f, tween(OPEN_TRANS_MILLIS, easing = TransOpenEase)) }
+        coroutineScope {
+            launch { scaleProgress.animateTo(1f, tween(OPEN_MILLIS, easing = OpenEase)) }
+            launch { animProgress.animateTo(1f, tween(OPEN_MILLIS, easing = OpenEase)) }
+            launch { animTransY.animateTo(1f, tween(OPEN_TRANS_MILLIS, easing = TransOpenEase)) }
+        }
+        currentOnOpenFinished()
     }
 
     val animState = remember {

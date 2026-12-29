@@ -99,6 +99,7 @@ import com.linkgrab.app.viewmodel.MainViewModel
 @Composable
 fun SettingsScreen(
     viewModel: MainViewModel,
+    onBack: (() -> Unit)? = null,
     onNavigateToUpdateSettings: () -> Unit = {},
     onNavigateToDownloads: () -> Unit = {},
     onNavigateToAbout: () -> Unit = {},
@@ -111,17 +112,19 @@ fun SettingsScreen(
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) viewModel.toggleLiveUpdates(true) }
 
     IOS26Canvas {
-        // 底栏第 2 栏是「我的」，页面主标题跟着走；里面各段仍是设置项。
+        // 设置已作为二级页从底栏右侧圆钮一镜到底展开；带返回按钮时用二级页默认底距。
         var materialExpanded by remember { mutableStateOf(false) }
-        // 菜单收起动画期间也继续录制，玻璃面板底下才有东西可采样
+        var modeExpanded by remember { mutableStateOf(false) }
+        // 菜单展开与收起动画期间继续录制，玻璃面板底下首帧就有内容可采样
         var materialFraction by remember { mutableFloatStateOf(0f) }
         var modeFraction by remember { mutableFloatStateOf(0f) }
         IOS26StickyPage(
-            title = "我的",
-            bottomSpacing = bottomBarClearance(),
-            recordBackdrop = materialExpanded || materialFraction > 0.01f || modeFraction > 0.01f,
+            title = "设置",
+            onBack = onBack,
+            bottomSpacing = if (onBack != null) 28.dp else bottomBarClearance(),
+            recordBackdrop = materialExpanded || modeExpanded || materialFraction > 0.01f || modeFraction > 0.01f,
         ) {
-            item { IOS26PageHeader("我的", "让 LinkGrab 更符合你的使用习惯。", topPadding = 0.dp) }
+            item { IOS26PageHeader("设置", "让 LinkGrab 更符合你的使用习惯。", topPadding = 0.dp) }
 
             // 分组标题语言与二级页（更新设置/关于应用）统一：
             // panel 外 14sp 中性色小标题，panel 内不再放 20sp 大标题。
@@ -202,7 +205,6 @@ fun SettingsScreen(
                     }
                     // 深色模式：下载源同款下拉选择（点击展开、当前项打勾、选中即收起）
                     val modeName = when (colorMode) { 0 -> "跟随系统"; 2 -> "深色"; else -> "浅色" }
-                    var modeExpanded by remember { mutableStateOf(false) }
                     val hapticFeedback = LocalHapticFeedback.current
                     // 深色模式：和材质下拉同一套（从行尾原位长出来，当前项打勾）
                     NexioRowMenu(

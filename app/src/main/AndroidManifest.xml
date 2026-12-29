@@ -51,6 +51,21 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.screens.ImagePreviewActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".ui.screens.HistoryDetailActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".ui.screens.SettingsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <service
             android:name=".notification.LiveUpdatesService"
             android:exported="false"

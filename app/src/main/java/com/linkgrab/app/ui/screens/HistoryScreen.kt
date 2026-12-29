@@ -1,5 +1,6 @@
 package com.linkgrab.app.ui.screens
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -37,17 +38,19 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.linkgrab.app.ui.theme.LocalCourseTableStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import com.linkgrab.app.ui.motion.morphClip
-import com.linkgrab.app.ui.motion.rememberMorphTransition
-import com.linkgrab.app.ui.motion.rememberScreenCornerRadiiPx
+import com.linkgrab.app.ui.motion.ContainerMorphOverlay
+import com.linkgrab.app.ui.motion.SharedViewBridge
 import com.linkgrab.app.data.model.MediaResult
 import com.linkgrab.app.ui.theme.LocalTopBarMaterialAlpha
 import com.linkgrab.app.ui.theme.IOS26Button
@@ -174,6 +177,12 @@ private fun historyTypeName(raw: String): String = when (raw) {
 @Composable
 fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (String) -> Unit) {
     val history by viewModel.allHistory.collectAsState(initial = emptyList())
+    val colorMode by viewModel.colorMode.collectAsState()
+    val material by viewModel.material.collectAsState()
+    val monetColor by viewModel.monetColor.collectAsState()
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val pageBgArgb = iosBackground().toArgb()
     var platformFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var typeFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var downloadedOnly by rememberSaveable { mutableStateOf(false) }
@@ -184,8 +193,10 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
     var selectionMode by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<Long>()) }
     var pendingDelete by remember { mutableStateOf<List<HistoryItem>?>(null) }
-    // 历史详情浮层：点击卡片 → 详情页从卡片长出来（卡片⇄全屏形变）
+    // 历史详情浮层：点击卡片 → 详情页从卡片原位缩放展开，并同步驱动底层列表纵深退让
     var detailItem by remember { mutableStateOf<HistoryItem?>(null) }
+    var detailSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+    val detailBgProgress = remember { mutableFloatStateOf(0f) }
     // 每张卡片的窗口坐标（onGloballyPositioned 持续更新），点开时取当前值做形变起点
     val cardBounds = remember { mutableMapOf<Long, Rect>() }
     // 右上角菜单（玻璃面板从「更多」按钮位置长出来，位置和动画都交给库算）
@@ -230,7 +241,24 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
         searchQuery = ""
     }
 
+    val historyBlurMaxPx = with(density) { 8.dp.toPx() }
     IOS26Canvas {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val mp = if (detailItem != null) detailBgProgress.floatValue.coerceIn(0f, 1f) else 0f
+                    val s = 1f - 0.06f * mp
+                    scaleX = s
+                    scaleY = s
+                    val blurPx = historyBlurMaxPx * mp
+                    renderEffect = if (mp > 0.004f && mp < 0.996f && blurPx > 0.3f) {
+                        androidx.compose.ui.graphics.BlurEffect(null, blurPx, blurPx, androidx.compose.ui.graphics.TileMode.Clamp)
+                    } else {
+                        null
+                    }
+                },
+        ) {
         // Opening search returns the lazy list to the top so its input is present
         // even when search was opened while viewing a distant history record.
         key(searchMode) {
@@ -350,7 +378,7 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                     Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(vertical = 2.dp),
+                        .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     IOS26Choice("全部平台", platformFilter == null, onClick = { platformFilter = null })
@@ -362,8 +390,13 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     IOS26Choice("全部类型", typeFilter == null, onClick = { typeFilter = null })
                     (listOf("video", "image") + history.map { it.type }).distinct().forEach { type ->
                         IOS26Choice(historyTypeName(type), typeFilter == type,
@@ -435,13 +468,47 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                         item = item,
                         selectionMode = selectionMode,
                         selected = item.id in selected,
-                        onBounds = { cardBounds[item.id] = it },
+                        hiddenForMorph = detailItem?.id == item.id,
+                        onBounds = { if (detailItem == null) cardBounds[item.id] = it },
                         onClick = {
                             if (selectionMode) {
                                 selected = if (item.id in selected) selected - item.id
                                 else selected + item.id
                             } else {
-                                detailItem = item
+                                val bounds = cardBounds[item.id]
+                                val activity = context as? Activity
+                                if (
+                                    activity != null &&
+                                    bounds != null &&
+                                    bounds.width > 0f &&
+                                    bounds.height > 0f
+                                ) {
+                                    if (SharedViewBridge.isSupported()) {
+                                        HistoryDetailSessionStore.current = HistoryDetailSession(
+                                            item = item,
+                                            boundsProvider = { cardBounds[item.id] },
+                                            colorMode = colorMode,
+                                            material = material,
+                                            monetColor = monetColor,
+                                            onParseUrl = onParseUrl,
+                                        )
+                                    }
+                                    SharedViewBridge.launch(
+                                        activity = activity,
+                                        intent = HistoryDetailActivity.createIntent(context),
+                                        sourceBoundsInWindow = bounds,
+                                        cornerRadiusPx = with(density) { 20.dp.toPx() },
+                                        backgroundColor = pageBgArgb,
+                                        captureFallbackSnapshot = true,
+                                        onFallback = { snapshot ->
+                                            detailSnapshot = snapshot
+                                            detailItem = item
+                                        },
+                                    )
+                                } else {
+                                    detailSnapshot = null
+                                    detailItem = item
+                                }
                             }
                         },
                         onLongClick = {
@@ -458,14 +525,23 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
             }
         }
         }
+        }
         // 历史详情浮层：放在 IOS26Canvas Box 里（与页面同原点，窗口坐标才对得上）
         detailItem?.let { item ->
             HistoryDetailOverlay(
                 item = item,
                 cardBounds = cardBounds[item.id],
-                onClose = { detailItem = null },
+                cardSnapshot = detailSnapshot,
+                backgroundProgress = detailBgProgress,
+                onClose = {
+                    detailItem = null
+                    detailSnapshot = null
+                    detailBgProgress.floatValue = 0f
+                },
                 onParseUrl = {
                     detailItem = null
+                    detailSnapshot = null
+                    detailBgProgress.floatValue = 0f
                     onParseUrl(it)
                 },
             )
@@ -495,6 +571,7 @@ private fun HistoryCard(
     item: HistoryItem,
     selectionMode: Boolean,
     selected: Boolean,
+    hiddenForMorph: Boolean = false,
     onBounds: (Rect) -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -534,6 +611,7 @@ private fun HistoryCard(
     Row(
         Modifier
             .fillMaxWidth()
+            .graphicsLayer { alpha = if (hiddenForMorph) 0f else 1f }
             .onGloballyPositioned { onBounds(it.boundsInWindow()) }
             .clip(cardShape)
             .background(cardBg)
@@ -705,72 +783,41 @@ private fun IOSDeleteConfirmDialog(
 }
 
 /**
- * 历史详情浮层：从被点的那张卡片长成全屏（卡片⇄全屏形变，fork 自 NexioSchedule 的
- * MorphTransition），返回时反向收回卡片。
+ * 历史详情回退浮层（不支持金标联盟统一动画接口的机型使用）：
+ * 采用 [ContainerMorphOverlay] 容器形变：卡片实底无缝展开成全屏，返回时实底精准收回原卡片，
+ * 不再出现返回途中提前淡出成透明的问题。
  */
 @Composable
 private fun HistoryDetailOverlay(
     item: HistoryItem,
     cardBounds: Rect?,
+    cardSnapshot: ImageBitmap?,
+    backgroundProgress: androidx.compose.runtime.MutableFloatState,
     onClose: () -> Unit,
     onParseUrl: (String) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val screenW = constraints.maxWidth.toFloat()
-        val screenH = constraints.maxHeight.toFloat()
-        val screenCorner = rememberScreenCornerRadiiPx()
-        val morph = rememberMorphTransition(
-            cardLeft = cardBounds?.left ?: 0f,
-            cardTop = cardBounds?.top ?: 0f,
-            cardWidth = cardBounds?.width ?: 0f,
-            cardHeight = cardBounds?.height ?: 0f,
-            screenWidth = screenW,
-            screenHeight = screenH,
-            screenCornerRadius = screenCorner,
-            startCornerRadiusDp = 24f,
-            onBack = onClose,
+    val courseTable = LocalCourseTableStyle.current
+    val sourceSurface = if (courseTable) MaterialTheme.colorScheme.surface else iosGlass()
+    ContainerMorphOverlay(
+        sourceBoundsInWindow = cardBounds ?: Rect.Zero,
+        startCornerRadiusDp = 20f,
+        sourceSurfaceColor = sourceSurface,
+        targetSurfaceColor = iosBackground(),
+        sourceSnapshot = cardSnapshot,
+        backgroundProgress = backgroundProgress,
+        backEnabled = true,
+        onDismissFinished = onClose,
+    ) { requestClose ->
+        HistoryDetailContent(
+            item = item,
+            onBack = { requestClose() },
+            onParse = { onParseUrl(item.url) },
         )
-        // 系统返回键：先播收起形变再关浮层
-        BackHandler { morph.close() }
-
-        val s = morph.state.value
-        // 压暗层：透明度跟随形变进度
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = s.bgAlpha))
-                .clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() },
-                ) { morph.close() },
-        )
-        // 内容页：跟随形变位移/缩放，绘制期按形变轮廓裁切
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    clip = false
-                    transformOrigin = TransformOrigin(0.5f, 0.5f)
-                    scaleX = s.scale
-                    scaleY = s.scale
-                    translationX = s.translationX
-                    translationY = s.translationY
-                    alpha = s.contentAlpha
-                }
-                .morphClip(morph)
-                .background(iosBackground()),
-        ) {
-            HistoryDetailContent(
-                item = item,
-                onBack = { morph.close() },
-                onParse = { onParseUrl(item.url) },
-            )
-        }
     }
 }
 
 @Composable
-private fun HistoryDetailContent(
+internal fun HistoryDetailContent(
     item: HistoryItem,
     onBack: () -> Unit,
     onParse: () -> Unit,
@@ -840,34 +887,43 @@ private fun HistoryDetailContent(
                             )
                         ),
                 )
-                // 返回钮
+                // 返回钮（44dp 触控区，满足无障碍触控下限）
                 Box(
                     Modifier
                         .statusBarsPadding()
-                        .padding(12.dp)
-                        .size(36.dp)
+                        .padding(8.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.35f))
                         .clickable { onBack() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        Icons.Default.ChevronLeft,
-                        contentDescription = "返回",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp),
-                    )
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.ChevronLeft,
+                            contentDescription = "返回",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
 
             Column(
-                Modifier.padding(
-                    start = 20.dp,
-                    end = 20.dp,
-                    top = 18.dp,
-                    // 底部留出固定操作条的高度，避免最后一个元素被压住
-                    bottom = 96.dp,
-                ),
+                Modifier
+                    .navigationBarsPadding()
+                    .padding(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 18.dp,
+                        // 底部留出固定操作条的高度，避免最后一个元素被压住
+                        bottom = 96.dp,
+                    ),
             ) {
                 Text(
                     item.title,

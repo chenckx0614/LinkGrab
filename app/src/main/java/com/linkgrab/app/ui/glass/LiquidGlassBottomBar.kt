@@ -4,8 +4,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,6 +39,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -68,6 +71,9 @@ import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import com.haooz.nexioui.interaction.DampedDragAnimation
 import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.internal.GlassDragStretchRatio
+import com.haooz.nexioui.internal.GlassDragTranslationDamping
+import com.haooz.nexioui.internal.computeDragTransform
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.kyant.backdrop.Backdrop
@@ -526,6 +532,105 @@ fun LiquidGlassBottomTabs(
  */
 private class DragFlag {
     var on: Boolean = false
+}
+
+/**
+ * 液态玻璃底栏右侧独立的圆形动作按钮（与 [LiquidGlassBottomTabs] 共用同一套 Kyant 液态玻璃质感）。
+ */
+@Composable
+fun LiquidGlassCircleActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    backdrop: GlassBackdrop,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 56.dp,
+    iconSize: Dp = 24.dp,
+) {
+    val isLightTheme = !isInDarkTheme()
+    val containerColor =
+        if (isLightTheme) Color(0xFFFAFAFA).copy(0.6f)
+        else Color(0xFF0A0A0A).copy(0.34f)
+    val edgeStrokeColor =
+        if (isLightTheme) Color.White.copy(alpha = 0.5f)
+        else Color.White.copy(alpha = 0.14f)
+    val capsuleShadow: (() -> Shadow?)? = remember(isLightTheme) {
+        if (isLightTheme) ({ Shadow.Default }) else null
+    }
+    val glassBackdrop = remember(backdrop) { GlassBackdropAsKyant(backdrop) }
+    val animationScope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val highlight = remember(animationScope, isLightTheme) {
+        InteractiveHighlight(
+            animationScope = animationScope,
+            isDark = { !isLightTheme },
+        )
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                clip = false
+                val drag = computeDragTransform(
+                    width = this.size.width,
+                    height = this.size.height,
+                    fraction = 0f,
+                    pressProgress = highlight.pressProgress,
+                    offset = highlight.offset,
+                    density = this,
+                    stretchRatio = GlassDragStretchRatio,
+                    translationDamping = GlassDragTranslationDamping,
+                    pressScaleDp = 2f,
+                )
+                scaleX = drag.scaleX
+                scaleY = drag.scaleY
+                translationX = drag.translationX
+                translationY = drag.translationY
+            }
+            .drawBackdrop(
+                backdrop = glassBackdrop,
+                shape = { ContinuousCapsule },
+                effects = {
+                    vibrancy()
+                    blur(8.dp.toPx())
+                    lens(24.dp.toPx(), 24.dp.toPx())
+                },
+                highlight = null,
+                shadow = capsuleShadow,
+                onDrawSurface = { drawRect(containerColor) },
+            )
+            .border(1.dp, edgeStrokeColor, ContinuousCapsule)
+            .then(highlight.gestureModifier)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onClick()
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .then(highlight.modifier)
+                .clip(ContinuousCapsule),
+        )
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (isLightTheme) {
+                Color.Black.copy(alpha = 0.85f)
+            } else {
+                Color.White.copy(alpha = 0.85f)
+            },
+            modifier = Modifier.size(iconSize),
+        )
+    }
 }
 
 /**

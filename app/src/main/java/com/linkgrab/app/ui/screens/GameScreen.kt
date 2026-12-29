@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -32,6 +33,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -484,7 +487,12 @@ fun WebPageScreen(
             .fillMaxSize()
             .background(iosBackground())
     ) {
-        Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
             // ---- 顶栏：高度固定，菜单在覆盖层里展开，不影响这里 ----
             Row(
                 Modifier
@@ -585,6 +593,15 @@ fun WebPageScreen(
                             factory = { ctx ->
                                 var isReleased = false
                                 WebView(ctx).apply {
+                                    // 显式 MATCH_PARENT：Compose AndroidView 默认给
+                                    // WRAP_CONTENT，Chromium WebView 会据此把
+                                    // 100vh / 100dvh / html{height:100%} / absolute
+                                    // height:100% 全部算成 0px，导致文叔叔 #app 被裁成
+                                    // 空白、奶蛙消消乐 #home 塌成顶部 14px 细条。
+                                    layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                    )
                                     // tag 记录释放状态，避免延时任务在 destroy 后操作 WebView
                                     setTag(isReleased)
                                     settings.javaScriptEnabled = true

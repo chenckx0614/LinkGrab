@@ -29,6 +29,14 @@ data class UpdateLogItem(val version: String, val date: String, val changes: Lis
  * 一天里发好几个包时日志列表不再被版本号刷屏。
  */
 private val rawRecentLogs = listOf(
+    UpdateLogItem("4.0.5", "2026-12-29", listOf(
+        "接入金标联盟（ITGSA）统一一镜到底动画，优化图片预览、历史详情与设置页展开收回效果",
+        "底栏调整为首页/工具箱双页签与独立圆形设置按钮，长度对齐课程表样式",
+        "引导页重做，加入动态背景、弧面翻页与液态玻璃按钮",
+        "下载弹窗与实况保存弹窗对齐 NexioUI 风格，历史记录筛选标签升级玻璃胶囊",
+        "修复工具箱文叔叔显示不全与奶蛙消消乐顶部残条异常",
+        "修复点击设置按钮时图标尺寸瞬间缩小的问题",
+    )),
     UpdateLogItem("4.0.4", "2026-12-29", listOf(
         "修复小红书实况照片解析成单张静态图、无法保存的问题",
     )),

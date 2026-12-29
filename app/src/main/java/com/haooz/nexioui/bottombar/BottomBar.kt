@@ -36,6 +36,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
@@ -45,6 +46,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -133,6 +136,8 @@ fun BottomBar(
     modifier: Modifier = Modifier,
     height: Dp = BottomBarDefaults.Height,
     action: BottomBarAction? = null,
+    onActionBoundsChanged: ((Rect) -> Unit)? = null,
+    hideAction: Boolean = false,
     actionGap: Dp = BottomBarDefaults.ActionGap,
     tabWidthFraction: Float = BottomBarDefaults.TabWidthFraction,
     iconSize: Dp = BottomBarDefaults.IconSize,
@@ -382,6 +387,7 @@ fun BottomBar(
                     .offset(x = startX + pillWidthDp + gapDp)
                     .size(height)
                     .zIndex(0f)
+                    .onGloballyPositioned { onActionBoundsChanged?.invoke(it.boundsInWindow()) }
                     .graphicsLayer {
                         clip = false
                         val drag = computeDragTransform(
@@ -399,6 +405,7 @@ fun BottomBar(
                         scaleY = drag.scaleY
                         translationX = drag.translationX
                         translationY = drag.translationY
+                        alpha = if (hideAction) 0f else 1f
                     }
                     .drawBackdrop(
                         backdrop = backdrop,

@@ -24,3 +24,8 @@
 
 # Coil
 -keep class coil3.** { *; }
+
+# ITGSA SharedView Kit (小米/OPPO/vivo/荣耀统一一镜到底动画接口)
+-dontwarn com.androidex.animation.sharedview.**
+-keep class com.itgsa.animation.sharedview.** { *; }
+-keep class com.androidex.animation.sharedview.** { *; }

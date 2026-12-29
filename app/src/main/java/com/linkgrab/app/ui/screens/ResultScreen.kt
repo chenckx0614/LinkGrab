@@ -1,21 +1,26 @@
 package com.linkgrab.app.ui.screens
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.widget.Toast
+import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.pow
-import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.lerp as lerpDp
+import com.linkgrab.app.ui.motion.SharedViewBridge
 import com.linkgrab.app.ui.glass.GlassBlurBand
 import com.linkgrab.app.ui.glass.LinkGrabGlass
 import com.linkgrab.app.ui.glass.GlassSize
@@ -196,8 +201,13 @@ fun ResultScreen(
 
     var selectedImageIndex by remember { mutableIntStateOf(0) }
     var showPreview by remember { mutableStateOf(false) }
-    // 点击的缩略图在窗口里的位置：预览从它展开、关闭时收回原位
-    var previewOriginBounds by remember { mutableStateOf(Rect.Zero) }
+    // 所有已布局缩略图在窗口里的实时边界：
+    // 无论点开哪张、或者在预览里左右滑到哪张，关闭都能精准飞回当前页缩略图。
+    val itemBoundsMap = remember(result?.images) { androidx.compose.runtime.mutableStateMapOf<Int, Rect>() }
+    val colorMode by viewModel.colorMode.collectAsState()
+    val material by viewModel.material.collectAsState()
+    val monetColor by viewModel.monetColor.collectAsState()
+    val density = LocalDensity.current
     // 预览展开/收起的进度动画由预览层驱动，这里借来给背后页面做毛玻璃。
     // 用同一根时间轴是关键：收起到 0 的同一帧模糊也归零，不会出现
     // 「预览已经收回去了、背景还糊着一下再突然清晰」那一下闪。
@@ -282,13 +292,14 @@ fun ResultScreen(
     val backdropLayerActive = glassOn && rememberBackdropLayerActive(headerScrolled)
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-    // 预览毛玻璃：把 Scaffold 整体（内容 + 吸顶栏 + 底栏）实时模糊，
-    // 预览层的半透明着色透出来的就是真正被糊掉的页面
+    // 预览转场毛玻璃：仅在半透明过渡阶段实时模糊背景；全屏不透明后立刻卸载
+    // RenderEffect，避免静止预览时白白对不可见的底层页面做全屏 18dp 模糊。
     val previewBlur = previewProgress.value.coerceIn(0f, 1f)
+    val applyPreviewBlur = showPreview && previewBlur > 0.002f && previewBlur < 0.995f
     Box(
         Modifier
             .fillMaxSize()
-            .then(if (previewBlur > 0.002f) Modifier.blur(18.dp * previewBlur) else Modifier),
+            .then(if (applyPreviewBlur) Modifier.blur(18.dp * previewBlur) else Modifier),
     ) {
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -359,13 +370,49 @@ fun ResultScreen(
                             selectionMode = selectionMode,
                             selectedImages = selectedImages,
                             onToggleSelection = { selectionMode = !selectionMode; selectedImages = emptySet() },
+                            onItemBoundsChanged = { idx, bounds ->
+                                itemBoundsMap[idx] = bounds
+                            },
                             onImageClick = { index, bounds ->
                                 if (selectionMode) {
                                     selectedImages = if (selectedImages.contains(index)) selectedImages - index else selectedImages + index
                                 } else {
+                                    itemBoundsMap[index] = bounds
                                     selectedImageIndex = index
-                                    previewOriginBounds = bounds
-                                    showPreview = true
+                                    val activity = context as? Activity
+                                    val cornerPx = with(density) { 12.dp.toPx() }
+                                    if (SharedViewBridge.isSupported() && activity != null) {
+                                        PreviewSessionStore.current = PreviewSession(
+                                            images = result.images,
+                                            livePhotos = result.livePhotos,
+                                            initialIndex = index,
+                                            boundsProvider = { page -> itemBoundsMap[page] },
+                                            colorMode = colorMode,
+                                            material = material,
+                                            monetColor = monetColor,
+                                            onDownload = { page ->
+                                                viewModel.downloadImage(
+                                                    context,
+                                                    result.images[page],
+                                                    "LinkGrab_${System.currentTimeMillis()}_$page.jpg",
+                                                )
+                                            },
+                                            onSaveLive = { page, motion ->
+                                                viewModel.downloadImageSelection(context, result, listOf(page), motion)
+                                            },
+                                        )
+                                        SharedViewBridge.launch(
+                                            activity = activity,
+                                            intent = ImagePreviewActivity.createIntent(context),
+                                            sourceBoundsInWindow = bounds,
+                                            cornerRadiusPx = cornerPx,
+                                            backgroundColor = AndroidColor.BLACK,
+                                            captureFallbackSnapshot = false,
+                                            onFallback = { showPreview = true },
+                                        )
+                                    } else {
+                                        showPreview = true
+                                    }
                                 }
                             },
                             onDownloadLive = { index ->
@@ -447,7 +494,7 @@ fun ResultScreen(
             images = result.images,
             livePhotos = result.livePhotos,
             initialIndex = selectedImageIndex,
-            originBounds = previewOriginBounds,
+            boundsProvider = { page -> itemBoundsMap[page] },
             progress = previewProgress,
             onClose = { showPreview = false },
             onDownload = { index ->
@@ -484,6 +531,7 @@ private fun ImageResultBody(
     selectionMode: Boolean,
     selectedImages: Set<Int>,
     onToggleSelection: () -> Unit,
+    onItemBoundsChanged: (Int, Rect) -> Unit,
     onImageClick: (Int, Rect) -> Unit,
     onDownloadLive: (Int) -> Unit,
     onDownloadImage: (Int, String) -> Unit,
@@ -529,7 +577,7 @@ private fun ImageResultBody(
                 },
             ) {
                 val isLive = result.isLivePhoto(index)
-                // 记录缩略图在窗口里的边界，供预览页做「从缩略图展开」转场
+                // 记录缩略图在窗口里的实时边界，供金标联盟 / Compose 预览做一镜到底展开与收回
                 var itemBounds by remember { mutableStateOf(Rect.Zero) }
                 Box(
                     modifier = Modifier
@@ -537,7 +585,11 @@ private fun ImageResultBody(
                         .aspectRatio(aspectByUrl[imageUrl] ?: (3f / 4f))
                         .clip(IOSCornerSmall)
                         .background(iosTertiaryBackground())
-                        .onGloballyPositioned { itemBounds = it.boundsInRoot() }
+                        .onGloballyPositioned {
+                            val b = it.boundsInWindow()
+                            itemBounds = b
+                            onItemBoundsChanged(index, b)
+                        }
                         .clickable { onImageClick(index, itemBounds) },
                 ) {
                     if (heavyContentReady) {
@@ -1272,36 +1324,266 @@ private fun PlayOverlay(modifier: Modifier = Modifier) {
     }
 }
 
+private val PreviewOpenSpring = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 340f,
+    visibilityThreshold = 0.001f,
+)
+
+private val PreviewCloseSpring = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 460f,
+    visibilityThreshold = 0.001f,
+)
+
+private val PreviewDragResetSpring = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 420f,
+    visibilityThreshold = 0.5f,
+)
+
 /**
- * 全屏图片预览层（不是 Dialog：直接叠在 ResultScreen 最上层，盖住底栏）。
- * - 转场：打开时从点击的缩略图原位展开到全屏，关闭时收回原位（hero morph）
- * - 背景是整块纯黑遮罩，随转场淡入淡出（用户明确要求纯黑覆盖，不要模糊）
- * - 翻页 HorizontalPager + 双指缩放/双击放大，控件随转场尾部淡入
+ * 全屏图片预览层（Compose 弹簧一镜到底回退方案，不支持金标联盟统一动画协议的机型使用）：
+ * - 打开时从被点缩略图无回弹弹簧展开至全屏，关闭时动态查找当前页缩略图边界飞回原位；
+ * - 支持 1:1 跟手下拉关闭（松手把垂直速度交接给关闭/回弹弹簧，无跳变）；
+ * - 单击切换控制栏显隐、双击/双指缩放、实况播放、底部玻璃操作条。
  */
 @Composable
 private fun ImagePreviewOverlay(
     images: List<String>,
     livePhotos: Map<Int, List<String>>,
     initialIndex: Int,
-    originBounds: Rect,
-    /** 展开进度：0 = 缩略图原位，1 = 全屏。由外层持有，背后的毛玻璃跟着它一起走。 */
+    boundsProvider: (Int) -> Rect?,
+    /** 展开进度：0 = 缩略图原位，1 = 全屏。由外层持有，背后的过渡毛玻璃与它同步。 */
     progress: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     onClose: () -> Unit,
     onDownload: (Int) -> Unit,
     onDownloadLive: (Int) -> Unit,
 ) {
     val context = LocalContext.current
-    // 玻璃按钮的采样源：把翻页图片录成 backdrop 层，按钮才能做出
-    // 真实的背景模糊 + 折射，而不是画在纯色上的假玻璃
+    var dismissing by remember { mutableStateOf(false) }
+    var fadeDismiss by remember { mutableStateOf(false) }
+    var screenSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
+
+    // 当前一镜到底动画的锚点图下标与目标缩略图边界：
+    // 打开时为 initialIndex；翻页后关闭时动态切换为当前页缩略图，避免翻页后只能淡出。
+    var activeHeroIndex by remember { mutableIntStateOf(initialIndex) }
+    var activeAnchorBounds by remember { mutableStateOf(boundsProvider(initialIndex) ?: Rect.Zero) }
+    // 下拉关闭接棒：记下松手瞬间图片在屏幕里的实时矩形，关闭弹簧从该矩形无跳变飞向缩略图
+    var closeStartRect by remember { mutableStateOf<Rect?>(null) }
+    val aspectByPage = remember { androidx.compose.runtime.mutableStateMapOf<Int, Float>() }
+
+    val hasSource = activeAnchorBounds.width > 0f && activeAnchorBounds.height > 0f
+    val scope = rememberCoroutineScope()
+
+    fun computeFitRect(page: Int): Rect {
+        val w = screenSize.width.toFloat()
+        val h = screenSize.height.toFloat()
+        if (w <= 0f || h <= 0f) return Rect.Zero
+        val a = aspectByPage[page] ?: (w / h)
+        val iw: Float
+        val ih: Float
+        if (a >= w / h) {
+            iw = w
+            ih = w / a
+        } else {
+            ih = h
+            iw = h * a
+        }
+        return Rect((w - iw) / 2f, (h - ih) / 2f, (w + iw) / 2f, (h + ih) / 2f)
+    }
+
+    fun close(
+        currentPage: Int,
+        dragX: Float = 0f,
+        dragY: Float = 0f,
+        dragScale: Float = 1f,
+        velocityY: Float = 0f,
+        canMorph: Boolean = true,
+    ) {
+        if (dismissing) return
+        val targetBounds = boundsProvider(currentPage)
+        val hasTarget = canMorph && targetBounds != null &&
+            targetBounds.width > 0f && targetBounds.height > 0f
+        activeHeroIndex = currentPage
+        activeAnchorBounds = targetBounds ?: Rect.Zero
+        fadeDismiss = !hasTarget
+
+        if (hasTarget) {
+            val baseRect = computeFitRect(currentPage)
+            closeStartRect = if (baseRect != Rect.Zero && (dragX != 0f || dragY != 0f || dragScale < 0.999f)) {
+                val cx = baseRect.center.x + dragX
+                val cy = baseRect.center.y + dragY
+                val hw = baseRect.width * dragScale / 2f
+                val hh = baseRect.height * dragScale / 2f
+                Rect(cx - hw, cy - hh, cx + hw, cy + hh)
+            } else {
+                baseRect.takeIf { it != Rect.Zero }
+            }
+        } else {
+            closeStartRect = null
+        }
+
+        dismissing = true
+        scope.launch {
+            if (fadeDismiss) {
+                progress.animateTo(0f, tween(220))
+            } else {
+                // 把手指下滑速度换算成进度速度，无缝接力给无回弹关闭弹簧
+                val h = screenSize.height.toFloat().coerceAtLeast(1f)
+                val normalizedVelocity = -(abs(velocityY) / h).coerceIn(0f, 6f)
+                progress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = PreviewCloseSpring,
+                    initialVelocity = normalizedVelocity,
+                )
+            }
+            onClose()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, PreviewOpenSpring)
+    }
+
+    // 预览是深色满屏，系统栏图标翻成浅色，关闭时按当前主题还原。
+    val darkTheme = com.linkgrab.app.ui.theme.isInDarkTheme()
+    val rootView = LocalView.current
+    DisposableEffect(Unit) {
+        val window = (rootView.context as? Activity)?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, rootView) }
+        controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightNavigationBars = false
+        onDispose {
+            controller?.isAppearanceLightStatusBars = !darkTheme
+            controller?.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
+
+    val p = progress.value.coerceIn(0f, 1f)
+    val pagerReady = (!dismissing && p >= 0.995f) || fadeDismiss
+    val targetRect = remember(activeHeroIndex, aspectByPage[activeHeroIndex], screenSize) {
+        computeFitRect(activeHeroIndex)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { screenSize = it }
+            .onGloballyPositioned { overlayOrigin = it.positionInWindow() }
+            .then(
+                if (pagerReady) Modifier
+                else Modifier.drawBehind { drawRect(Color(0xFF1A1A18).copy(alpha = p)) },
+            ),
+    ) {
+        // ---- hero 转场层：展开/收起期间承载当前图，到位后无缝交给 Pager ----
+        if (!pagerReady && targetRect != Rect.Zero) {
+            val endRect = if (dismissing && closeStartRect != null) closeStartRect!! else targetRect
+            val heroRect = if (hasSource) {
+                lerp(activeAnchorBounds.translate(-overlayOrigin), endRect, p)
+            } else {
+                endRect
+            }
+            // 圆角从缩略图 12dp 平滑收敛到全屏 0dp（修正旧版反向变圆的问题）
+            val heroCorner = lerpDp(12.dp, 0.dp, p)
+            AsyncImage(
+                model = ImageRequest.Builder(context).data(images[activeHeroIndex])
+                    .size(1600, 1600).crossfade(false).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onState = { state ->
+                    if (state is AsyncImagePainter.State.Success) {
+                        val s = state.painter.intrinsicSize
+                        if (s.isSpecified && s.width > 0f && s.height > 0f) {
+                            aspectByPage[activeHeroIndex] = s.width / s.height
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .morphRect(heroRect)
+                    .graphicsLayer { if (!hasSource) alpha = p }
+                    .clip(ContinuousRoundedRectangle(heroCorner))
+                    .clipToBounds(),
+            )
+        }
+
+        // ---- 展开完成后的正式预览层：翻页 + 缩放 + 下拉关闭 + 实况 ----
+        if (pagerReady && (!dismissing || fadeDismiss)) {
+            ImagePreviewStage(
+                images = images,
+                livePhotos = livePhotos,
+                initialIndex = initialIndex,
+                backdropProgress = p,
+                controlsAlphaFactor = if (fadeDismiss) p else ((p - 0.85f) / 0.15f).coerceIn(0f, 1f),
+                dismissing = dismissing,
+                onAspectLoaded = { page, aspect -> aspectByPage[page] = aspect },
+                onRequestClose = { page, dragX, dragY, dragScale, vy ->
+                    close(
+                        currentPage = page,
+                        dragX = dragX,
+                        dragY = dragY,
+                        dragScale = dragScale,
+                        velocityY = vy,
+                        canMorph = true,
+                    )
+                },
+                onRequestFadeClose = { page ->
+                    close(currentPage = page, canMorph = false)
+                },
+                onDownload = onDownload,
+                onDownloadLive = onDownloadLive,
+            )
+        }
+    }
+}
+
+/**
+ * 可复用的全屏图片预览核心舞台：同时服务于金标联盟 [ImagePreviewActivity] 与
+ * Compose 一镜到底 [ImagePreviewOverlay]。
+ */
+@Composable
+internal fun ImagePreviewStage(
+    images: List<String>,
+    livePhotos: Map<Int, List<String>>,
+    initialIndex: Int,
+    backdropProgress: Float,
+    controlsAlphaFactor: Float,
+    dismissing: Boolean,
+    onPageChanged: (Int) -> Unit = {},
+    onRequestClose: (page: Int, dragX: Float, dragY: Float, dragScale: Float, velocityY: Float) -> Unit,
+    onRequestFadeClose: (page: Int) -> Unit = { page -> onRequestClose(page, 0f, 0f, 1f, 0f) },
+    onAspectLoaded: (page: Int, aspect: Float) -> Unit = { _, _ -> },
+    onDownload: (Int) -> Unit,
+    onDownloadLive: (Int) -> Unit,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val previewBackdrop = rememberLayerBackdrop()
-    val pagerState = androidx.compose.foundation.pager.rememberPagerState(initialPage = initialIndex) { images.size }
+    val glassOn = com.linkgrab.app.ui.glass.glassRecordingActive()
+
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
+        initialPage = initialIndex.coerceIn(0, (images.size - 1).coerceAtLeast(0)),
+    ) { images.size }
+    // 组件级缩放状态表：离开预览即自动释放，不再使用顶层全局 Map 泄漏状态
+    val scaleRegistry = remember { androidx.compose.runtime.mutableStateMapOf<Int, Float>() }
+
     var playingLive by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     val liveUrl = livePhotos[pagerState.currentPage]?.firstOrNull()
 
-    // 翻页时停掉上一页的实况播放。
+    // 1:1 下拉关闭状态（仅在未放大且未播实况时接管竖向拖拽）
+    val dragOffsetX = remember { Animatable(0f) }
+    val dragOffsetY = remember { Animatable(0f) }
+    var isDraggingDismiss by remember { mutableStateOf(false) }
+    var stageHeightPx by remember { mutableFloatStateOf(0f) }
+
     LaunchedEffect(pagerState.currentPage) {
         playingLive = false
+        onPageChanged(pagerState.currentPage)
     }
 
     val exoPlayer = remember(pagerState.currentPage, playingLive) {
@@ -1318,155 +1600,162 @@ private fun ImagePreviewOverlay(
         onDispose { exoPlayer?.pause(); exoPlayer?.release() }
     }
 
-    // ---- 转场进度：0 = 缩略图原位，1 = 全屏展开（Animatable 由外层传入） ----
-    var dismissing by remember { mutableStateOf(false) }
-    var fadeDismiss by remember { mutableStateOf(false) }
-    var screenSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
-    val hasSource = originBounds.width > 0f && originBounds.height > 0f
-    // 当前图的真实宽高比（加载成功后回填），决定全屏态的 Fit 矩形
-    var imageAspect by remember { mutableStateOf<Float?>(null) }
-
-    val scope = rememberCoroutineScope()
-    fun close() {
-        if (dismissing) return
-        fadeDismiss = !hasSource || pagerState.currentPage != initialIndex ||
-            pagerState.currentPageOffsetFraction != 0f ||
-            (previewScaleRegistry[pagerState.currentPage] ?: 1f) > 1f || playingLive
-        dismissing = true
-        controlsVisible = true
-        // 清掉上一轮预览遗留的缩放状态，否则放大过的页
-        // 会让下次打开的 Pager 一直处于 userScrollEnabled=false
-        if (!fadeDismiss) previewScaleRegistry.clear()
-        scope.launch {
-            progress.animateTo(
-                0f,
-                tween(320, easing = Easing { 1f - (1f - it).pow(3) }),
-            )
-            previewScaleRegistry.clear()
-            onClose()
-        }
-    }
-    LaunchedEffect(Unit) {
-        progress.animateTo(
-            1f,
-            tween(540, easing = Easing { 1f - (1f - it).pow(4.5f) }),
-        )
-    }
-    // 后注册的 BackHandler 优先：预览期间系统返回走带转场的 close()
-    BackHandler { close() }
-
-    // 预览是深色满屏，系统栏图标必须翻成浅色，否则状态栏的时间/信号在
-    // 近黑底上几乎看不见。关闭时按当前主题还原。
-    val darkTheme = com.linkgrab.app.ui.theme.isInDarkTheme()
-    val rootView = LocalView.current
-    DisposableEffect(Unit) {
-        val window = (rootView.context as? android.app.Activity)?.window
-        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, rootView) }
-        controller?.isAppearanceLightStatusBars = false
-        controller?.isAppearanceLightNavigationBars = false
-        onDispose {
-            controller?.isAppearanceLightStatusBars = !darkTheme
-            controller?.isAppearanceLightNavigationBars = !darkTheme
+    fun triggerClose(dragX: Float = 0f, dragY: Float = 0f, dragScale: Float = 1f, velocityY: Float = 0f) {
+        val page = pagerState.currentPage
+        val canMorph = pagerState.currentPageOffsetFraction == 0f &&
+            (scaleRegistry[page] ?: 1f) <= 1f && !playingLive
+        if (canMorph) {
+            onRequestClose(page, dragX, dragY, dragScale, velocityY)
+        } else {
+            onRequestFadeClose(page)
         }
     }
 
-    val p = progress.value
-    val pagerReady = p >= 1f || fadeDismiss
-    // 全屏 Fit 矩形：按图片比例在屏幕内居中；比例未知时先按整屏算
-    val targetRect = remember(imageAspect, screenSize) {
-        val w = screenSize.width.toFloat()
-        val h = screenSize.height.toFloat()
-        if (w <= 0f || h <= 0f) Rect.Zero
-        else {
-            val a = imageAspect ?: w / h
-            val iw: Float
-            val ih: Float
-            if (a >= w / h) {
-                iw = w; ih = w / a
-            } else {
-                ih = h; iw = h * a
-            }
-            Rect((w - iw) / 2f, (h - ih) / 2f, (w + iw) / 2f, (h + ih) / 2f)
-        }
-    }
+    BackHandler { triggerClose() }
+
+    val dragFraction = if (stageHeightPx > 0f) {
+        (abs(dragOffsetY.value) / (stageHeightPx * 0.45f)).coerceIn(0f, 1f)
+    } else 0f
+    val dragScale = (1f - dragFraction * 0.28f).coerceIn(0.68f, 1f)
+    val effectiveBackdropAlpha = (backdropProgress * (1f - dragFraction * 0.75f)).coerceIn(0f, 1f)
+    val currentZoomed = (scaleRegistry[pagerState.currentPage] ?: 1f) > 1f
+    val dismissDistanceThresholdPx = with(density) { 108.dp.toPx() }
+    val dismissVelocityThresholdPx = with(density) { 900.dp.toPx() }
+    val dismissMinDistanceOnFlingPx = with(density) { 24.dp.toPx() }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onSizeChanged { screenSize = it }
-            .onGloballyPositioned { overlayOrigin = it.positionInRoot() }
-            // 半透明着色而非纯黑：背后页面已做实时 blur，透出毛玻璃质感；
-            // 转场展开时随 p 同步加深。展开完成后这份遮罩交给录制层去画
-            // （见下面 pagerReady 分支）—— 玻璃采样区必须是实心像素，
-            // 遮罩画在录制层外面的话底栏/返回钮的玻璃会采到全透明，整块消失。
-            .then(
-                if (pagerReady) Modifier
-                else Modifier.drawBehind { drawRect(Color(0xFF1A1A18).copy(alpha = p.coerceIn(0f, 1f))) },
-            ),
+            .onSizeChanged { stageHeightPx = it.height.toFloat() },
     ) {
-        // ---- hero 转场层：动画期间承载当前图，展开完成后交给 Pager ----
-        if (!pagerReady && targetRect != Rect.Zero) {
-            val heroRect = if (hasSource) lerp(originBounds.translate(-overlayOrigin), targetRect, p) else targetRect
-            AsyncImage(
-                model = ImageRequest.Builder(context).data(images[initialIndex])
-                    .size(1600, 1600).crossfade(false).build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                onState = { state ->
-                    if (state is AsyncImagePainter.State.Success) {
-                        val s = state.painter.intrinsicSize
-                        if (s.isSpecified && s.width > 0f && s.height > 0f) {
-                            imageAspect = s.width / s.height
-                        }
-                    }
-                },
-                modifier = Modifier
+        // 被录进 backdrop 的内容层：仅在玻璃开启且控制栏显示时录制，避免无谓的离屏合成
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = backdropProgress.coerceIn(0f, 1f) }
+                .then(
+                    if (glassOn && controlsVisible && !isDraggingDismiss) {
+                        Modifier.layerBackdrop(previewBackdrop)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            // 遮罩画在录制层内部：底栏和返回钮的玻璃从这里采样
+            Box(
+                Modifier
                     .fillMaxSize()
-                    .morphRect(heroRect)
-                    .graphicsLayer { if (!hasSource) alpha = p.coerceIn(0f, 1f) }
-                    .clip(RoundedCornerShape(12.dp + 10.dp * p))
-                    .clipToBounds(),
+                    .drawBehind { drawRect(Color(0xFF1A1A18).copy(alpha = effectiveBackdropAlpha)) },
             )
-        }
 
-        // ---- 展开完成后的正式预览层：翻页 + 缩放 + 实况 ----
-        if (pagerReady && (!dismissing || fadeDismiss)) {
-            // 被录进 backdrop 的内容层：只有图片/视频本体。
-            // 玻璃控件本身不放进录制层，避免「玻璃采样玻璃」。
-            // 控件隐藏时不录，省一次全屏离屏合成。
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { if (fadeDismiss) alpha = p }
-                    .then(if (controlsVisible) Modifier.layerBackdrop(previewBackdrop) else Modifier),
+                    .pointerInput(currentZoomed, playingLive, dismissing, stageHeightPx) {
+                        if (currentZoomed || playingLive || dismissing) return@pointerInput
+                        val touchSlop = viewConfiguration.touchSlop
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var draggingVertical = false
+                            var totalDx = 0f
+                            var totalDy = 0f
+                            val velocityTracker = VelocityTracker()
+                            velocityTracker.addPosition(down.uptimeMillis, down.position)
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressedCount = event.changes.count { it.pressed }
+                                if (pressedCount >= 2) {
+                                    // 双指进入缩放：立刻让出控制权并复位拖拽偏移
+                                    if (draggingVertical) {
+                                        draggingVertical = false
+                                        isDraggingDismiss = false
+                                        scope.launch {
+                                            dragOffsetX.animateTo(0f, PreviewDragResetSpring)
+                                        }
+                                        scope.launch {
+                                            dragOffsetY.animateTo(0f, PreviewDragResetSpring)
+                                        }
+                                    }
+                                    break
+                                }
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null || !change.pressed) {
+                                    if (draggingVertical) {
+                                        val vel = velocityTracker.calculateVelocity()
+                                        val curX = dragOffsetX.value
+                                        val curY = dragOffsetY.value
+                                        val shouldDismiss = abs(curY) > dismissDistanceThresholdPx ||
+                                            (abs(vel.y) > dismissVelocityThresholdPx && abs(curY) > dismissMinDistanceOnFlingPx)
+                                        isDraggingDismiss = false
+                                        if (shouldDismiss) {
+                                            val frac = if (stageHeightPx > 0f) {
+                                                (abs(curY) / (stageHeightPx * 0.45f)).coerceIn(0f, 1f)
+                                            } else 0f
+                                            val s = (1f - frac * 0.28f).coerceIn(0.68f, 1f)
+                                            triggerClose(curX, curY, s, vel.y)
+                                        } else {
+                                            scope.launch {
+                                                dragOffsetX.animateTo(0f, PreviewDragResetSpring, vel.x)
+                                            }
+                                            scope.launch {
+                                                dragOffsetY.animateTo(0f, PreviewDragResetSpring, vel.y)
+                                            }
+                                        }
+                                    }
+                                    break
+                                }
+
+                                val delta = change.position - change.previousPosition
+                                totalDx += delta.x
+                                totalDy += delta.y
+
+                                if (!draggingVertical) {
+                                    if (abs(totalDy) > touchSlop && abs(totalDy) > abs(totalDx) * 1.15f) {
+                                        draggingVertical = true
+                                        isDraggingDismiss = true
+                                    } else if (abs(totalDx) > touchSlop && abs(totalDx) > abs(totalDy)) {
+                                        // 横向翻页手势，退出监听让 HorizontalPager 处理
+                                        break
+                                    }
+                                }
+
+                                if (draggingVertical) {
+                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                    val nextX = dragOffsetX.value + delta.x
+                                    val nextY = dragOffsetY.value + delta.y
+                                    scope.launch {
+                                        dragOffsetX.snapTo(nextX)
+                                        dragOffsetY.snapTo(nextY)
+                                    }
+                                    change.consume()
+                                }
+                            }
+                        }
+                    }
+                    .graphicsLayer {
+                        translationX = dragOffsetX.value
+                        translationY = dragOffsetY.value
+                        scaleX = dragScale
+                        scaleY = dragScale
+                    },
             ) {
-                // 遮罩画在录制层**里面**：底栏和返回钮的玻璃要从这里采样，
-                // 采样区是透明的话整块玻璃会画不出来。
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .drawBehind { drawRect(Color(0xFF1A1A18).copy(alpha = p.coerceIn(0f, 1f))) },
-                )
-                // 翻页：HorizontalPager，左右滑动切换（之前只能点箭头）
                 androidx.compose.foundation.pager.HorizontalPager(
                     state = pagerState,
                     key = { it },
-                    // 放大状态下禁用翻页，把手势让给图片拖动（观察 snapshot map，状态可响应）
-                    userScrollEnabled = !dismissing && (previewScaleRegistry[pagerState.currentPage] ?: 1f) <= 1f,
+                    userScrollEnabled = !dismissing && !isDraggingDismiss && !currentZoomed,
                 ) { page ->
                     ZoomablePreviewImage(
                         url = images[page],
                         contentDescription = "预览 ${page + 1}/${images.size}",
-                        scaleRegistry = previewScaleRegistry,
+                        scaleRegistry = scaleRegistry,
                         pageKey = page,
-                        onTap = { close() },
-                        onImageLoaded = { aspect ->
-                            if (page == pagerState.currentPage) imageAspect = aspect
-                        },
+                        // 恢复单击切换控制栏显隐（下拉或点返回关闭）
+                        onTap = { controlsVisible = !controlsVisible },
+                        onImageLoaded = { aspect -> onAspectLoaded(page, aspect) },
                     )
                 }
 
-                // 实况播放覆盖层：播放时盖住当前页
                 if (playingLive && exoPlayer != null) {
                     AndroidView(
                         factory = { ctx ->
@@ -1482,13 +1771,12 @@ private fun ImagePreviewOverlay(
             }
         }
 
-        // ---- 控件层：转场尾部淡入，收起时随整体淡出 ----
-        val controlsAlpha = ((p - 0.85f) / 0.15f).coerceIn(0f, 1f)
+        // ---- 控件层：转场尾部淡入，下拉拖拽时同步渐隐 ----
+        val dragControlsFade = (1f - dragFraction * 3f).coerceIn(0f, 1f)
+        val controlsAlpha = (controlsAlphaFactor * dragControlsFade).coerceIn(0f, 1f)
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         if (controlsAlpha > 0f && controlsVisible) {
-            // 必须 fillMaxSize：BottomCenter 对齐的页码/操作栏才有全屏参照，
-            // 否则容器只有顶部渐变 132dp 高，底栏会被叠进顶部区域
             Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = controlsAlpha }) {
-                // 顶部渐变只负责承托控件，不遮住图片主体。
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1512,14 +1800,11 @@ private fun ImagePreviewOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
-                        onClick = { close() },
+                        onClick = { triggerClose() },
                         backdrop = previewBackdrop,
                         icon = IosChevronLeft,
                         contentDescription = "返回",
-                        // 预览是深色底，箭头固定在白
                         iconTint = Color.White.copy(alpha = 0.92f),
-                        // 默认填充是浅色玻璃，落到近黑底上会渲成一块脏灰圆盘；
-                        // 换成和底部操作栏同一套深色填充
                         fill = com.linkgrab.app.ui.glass.LinkGrabGlass.DarkFill,
                     )
                     Column(
@@ -1536,11 +1821,13 @@ private fun ImagePreviewOverlay(
                     Spacer(modifier = Modifier.size(42.dp))
                 }
 
-                // 底部页码指示：少图用圆点，多图用数字
+                // 底部页码指示：叠加导航栏安全高度，避免三键导航栏下与操作栏重叠
                 if (images.size > 1) {
                     if (images.size <= 6) {
                         Row(
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 106.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = navBottom + 86.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             images.indices.forEach { i ->
@@ -1557,15 +1844,14 @@ private fun ImagePreviewOverlay(
                             text = "${pagerState.currentPage + 1}",
                             color = Color.White.copy(alpha = 0.8f),
                             fontSize = 14.sp,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 106.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = navBottom + 86.dp),
                         )
                     }
                 }
 
-                // 底部浮动操作栏：一整块 Liquid Glass 胶囊（真背景模糊），
-                // 操作项在其上做按压「生长」+ 触摸点照亮 —— 对齐 Apple
-                // GlassEffectContainer 内多个 glass 按钮合并成一块玻璃的规范。
-                // 盖在图片 / 视频上：深色填充，白色文字在任何底图上都读得出来。
+                // 底部浮动操作栏：Liquid Glass 胶囊
                 val barStyle = rememberGlassStyle(fill = LinkGrabGlass.DarkFill, tone = TokenTone)
                 val barBlurPx = rememberGlassBlurPx(GlassSize.Chrome)
                 val barShape: () -> androidx.compose.ui.graphics.Shape =
@@ -1573,19 +1859,15 @@ private fun ImagePreviewOverlay(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 18.dp)
+                        .padding(bottom = navBottom + 18.dp)
                         .softGlass(
                             backdrop = previewBackdrop,
                             shape = barShape,
                             style = barStyle,
                             fallback = Color(0xE6141414),
                             blur = barBlurPx,
-                            // 采样区偶尔会落到透明处（图片没铺满、遮罩又被拆掉），
-                            // 玻璃 shader 这时输出全透明，整条胶囊连影子都没有。
-                            // 压一层半透明深色兜底，任何底图上都看得见这块操作栏。
                             surface = { drawRect(Color.Black.copy(alpha = 0.30f)) },
                         )
-                        // 半像素亮边：深色胶囊在深色照片上靠它立住轮廓
                         .border(
                             0.5.dp,
                             Color.White.copy(alpha = 0.16f),
@@ -1660,7 +1942,7 @@ private fun PreviewAction(
                 translationX = drag.translationX
                 translationY = drag.translationY
             }
-            .clip(RoundedCornerShape(19.dp))
+            .clip(ContinuousRoundedRectangle(19.dp))
             .background(if (active) iosBlue() else Color.Transparent)
             .clickable(
                 interactionSource = interaction,
@@ -1691,12 +1973,6 @@ private fun PreviewAction(
         }
     }
 }
-
-/**
- * 每页缩放状态登记表（snapshot 状态 map）：翻页容器据此决定是否允许滑动翻页。
- * 只在「放大 ⇄ 复位」切换时写入，避免捏合过程中的每帧都触发重组。
- */
-private val previewScaleRegistry = androidx.compose.runtime.mutableStateMapOf<Int, Float>()
 
 /**
  * 单张可缩放预览图：

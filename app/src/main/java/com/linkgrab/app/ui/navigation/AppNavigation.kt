@@ -1,13 +1,18 @@
 package com.linkgrab.app.ui.navigation
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import java.lang.ref.WeakReference
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.Spring
@@ -35,6 +40,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -66,6 +73,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -89,13 +98,17 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import com.haooz.softglass.GlassMaterialLevel
+import com.haooz.softglass.LocalGlassMaterialLevel
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.linkgrab.app.ui.glass.LinkGrabBottomBar
 import com.linkgrab.app.ui.glass.glassRecordingActive
+import com.linkgrab.app.ui.motion.CircleButtonMorphOverlay
+import com.linkgrab.app.ui.motion.SharedViewBridge
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -120,6 +133,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import com.linkgrab.app.ui.screens.SettingsActivity
+import com.linkgrab.app.ui.screens.SettingsSession
+import com.linkgrab.app.ui.screens.SettingsSessionStore
 import com.linkgrab.app.ui.screens.AboutScreen
 import com.linkgrab.app.ui.screens.BatchResultScreen
 import com.linkgrab.app.ui.screens.DonateScreen
@@ -407,8 +425,8 @@ private suspend fun PagerState.animateMainTabTo(target: Int) {
 }
 
 /**
- * 三个主标签页的 pager 宿主：页面随手势 1:1 横移，松手按弹簧 settle；
- * 点底栏 tab 走 [animateMainTabTo]。替换了旧的「fade + 小幅位移」导航转场。
+ * 两个主标签页的 pager 宿主（首页 / 工具箱）：页面随手势 1:1 横移，松手按弹簧 settle；
+ * 点底栏 tab 走 [animateMainTabTo]。设置已移至底栏右侧圆形按钮，点按一镜到底展开为二级页。
  */
 @Composable
 private fun MainTabs(
@@ -420,9 +438,6 @@ private fun MainTabs(
     onNavigateToVideoToAudio: () -> Unit,
     onNavigateToImageConvert: () -> Unit,
     onNavigateToMusic: () -> Unit,
-    onNavigateToUpdateSettings: () -> Unit,
-    onNavigateToDownloads: () -> Unit,
-    onNavigateToAbout: () -> Unit,
     onNavigateToGame: () -> Unit,
     onNavigateToFileTransfer: () -> Unit,
     onNavigateToPanDirect: () -> Unit = {},
@@ -435,32 +450,74 @@ private fun MainTabs(
         beyondViewportPageCount = 1,
         userScrollEnabled = swipeEnabled,
     ) { page ->
-    // 注意：这里不要再套 IOSPageSurface。它的 16dp 投影是用来表达「层叠页面」
-    // 上下关系的，而 pager 内三个页面是左右并排的兄弟关系——套上之后，
-    // 后面那页的左边缘投影会在横滑时糊到前一页上。
-    // 层级阴影由 NavGraphBuilder.iosPage 在整个 MainTabs 目的地上统一施加。
-    // 页序与底栏一致：首页 / 我的 / 工具箱
-    when (page) {
-        0 -> HomeScreen(
+        // 注意：这里不要再套 IOSPageSurface。它的投影是用来表达「层叠页面」
+        // 上下关系的，而 pager 内页面是左右并排的兄弟关系——套上之后，
+        // 后面那页的左边缘投影会在横滑时糊到前一页上。
+        // 层级阴影由 NavGraphBuilder.iosPage 在整个 MainTabs 目的地上统一施加。
+        // 页序与底栏一致：首页 / 工具箱
+        when (page) {
+            0 -> HomeScreen(
+                viewModel = viewModel,
+                onNavigateToHistory = onNavigateToHistory,
+                initialShareText = initialShareText,
+            )
+            else -> ToolboxScreen(
+                onNavigateToVideoToAudio = onNavigateToVideoToAudio,
+                onNavigateToImageConvert = onNavigateToImageConvert,
+                onNavigateToMusic = onNavigateToMusic,
+                onNavigateToGame = onNavigateToGame,
+                onNavigateToFileTransfer = onNavigateToFileTransfer,
+                onNavigateToPanDirect = onNavigateToPanDirect,
+            )
+        }
+    }
+}
+
+/**
+ * 设置二级页的一镜到底回退浮层（不支持金标联盟统一动画接口的机型使用）：
+ * 采用 [CircleButtonMorphOverlay] 两段式正圆 → G2 连续圆角矩形形变 + 齿轮轻旋衔接 +
+ * 下层主界面同帧纵深微缩与柔焦模糊；通过 [initialOpened] / [onOpenFinished] 记住已展开状态，
+ * 进入子页（更新设置 / 下载管理 / 关于应用）返回时直接保持全屏打开，绝不重播开合动画。
+ */
+@Composable
+private fun SettingsMorphOverlay(
+    viewModel: MainViewModel,
+    sourceBounds: Rect,
+    progressAnimatable: Animatable<Float, AnimationVector1D>,
+    initialOpened: Boolean,
+    backEnabled: Boolean,
+    onOpenFinished: () -> Unit,
+    onClose: () -> Unit,
+    onNavigateToUpdateSettings: () -> Unit,
+    onNavigateToDownloads: () -> Unit,
+    onNavigateToAbout: () -> Unit,
+) {
+    val isDark = isInDarkTheme()
+    val buttonSurface = if (isDark) Color(0xFF1E2128) else Color(0xFFF6F7FA)
+    val iconTint = if (isDark) Color.White.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.85f)
+    // 与底栏真实圆形按钮保持 1:1 图标尺寸（非液态 BottomBar 为 28dp，液态圆钮为 24dp），
+    // 消除点击展开与收回瞬间的齿轮缩小/跳大感。
+    val iconSize = if (LocalGlassMaterialLevel.current == GlassMaterialLevel.LIQUID) 24.dp else 28.dp
+    CircleButtonMorphOverlay(
+        sourceBoundsInWindow = sourceBounds,
+        buttonIcon = Icons.Default.Settings,
+        buttonIconTint = iconTint,
+        buttonSurfaceColor = buttonSurface,
+        targetSurfaceColor = iosBackground(),
+        buttonIconSize = iconSize,
+        progressAnimatable = progressAnimatable,
+        initialOpened = initialOpened,
+        backEnabled = backEnabled,
+        onOpenFinished = onOpenFinished,
+        onDismissFinished = onClose,
+    ) { requestClose ->
+        SettingsScreen(
             viewModel = viewModel,
-            onNavigateToHistory = onNavigateToHistory,
-            initialShareText = initialShareText,
-        )
-        1 -> SettingsScreen(
-            viewModel = viewModel,
+            onBack = { requestClose() },
             onNavigateToUpdateSettings = onNavigateToUpdateSettings,
             onNavigateToDownloads = onNavigateToDownloads,
             onNavigateToAbout = onNavigateToAbout,
         )
-        else -> ToolboxScreen(
-            onNavigateToVideoToAudio = onNavigateToVideoToAudio,
-            onNavigateToImageConvert = onNavigateToImageConvert,
-            onNavigateToMusic = onNavigateToMusic,
-            onNavigateToGame = onNavigateToGame,
-            onNavigateToFileTransfer = onNavigateToFileTransfer,
-            onNavigateToPanDirect = onNavigateToPanDirect,
-        )
-    }
     }
 }
 
@@ -487,28 +544,15 @@ fun AppNavigation(
     }
 
     val onMainTabs = currentDestination?.route == Screen.MainTabs.route
-
-    // 底栏退场/回归（v2.5.38）：barCover 0(就位)→1(退场)。与页面转场同一
-    // 时点（导航提交）开始、同曲线同时长——push 时跟着底层页被推走渐隐，
-    // pop 时从让位处滑回。退场动画完成后才摘除组合，告别"突然消失"。
-    var barMounted by remember { mutableStateOf(onMainTabs) }
-    val barCover = remember { Animatable(0f) }
-    LaunchedEffect(onMainTabs) {
-        if (onMainTabs) {
-            barMounted = true
-            barCover.animateTo(0f, tween(320, easing = hyperExitEasing))
-        } else if (barMounted) {
-            barCover.animateTo(1f, tween(600, easing = hyperEnterEasing))
-            barMounted = false
-        }
-    }
-    val screenWpx = with(LocalDensity.current) {
-        LocalConfiguration.current.screenWidthDp.dp.toPx()
-    }
     val context = LocalContext.current
-    // 主 tab pager：提升到这里是为了让底栏（AppNavigation 层）也能驱动翻页。
-    val mainPagerState = rememberPagerState(initialPage = 0) { 3 }
+    // 主 tab pager（首页 / 工具箱）：提升到这里是为了让底栏也能驱动翻页。
+    val mainPagerState = rememberPagerState(initialPage = 0) { 2 }
     val pagerScope = rememberCoroutineScope()
+    // 设置二级页一镜到底浮层状态 & 底栏右侧圆形设置按钮的窗口坐标 / 共享进度动画轴
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsMorphCompleted by rememberSaveable { mutableStateOf(false) }
+    var settingsButtonBounds by remember { mutableStateOf(Rect.Zero) }
+    val settingsMorphProgress = remember { Animatable(0f) }
 
     // 「解析成功跳结果页」是一次性事件，不能由持久状态推导。
     // 统一在这里监听，首页和历史页发起的解析都会走到这里。
@@ -629,10 +673,10 @@ fun AppNavigation(
             // 注意 recordKey 必须非 null：库里 recordKey == null 表示「每帧都录」，
             // 只有给了稳定指纹才能跳过录制。mustRecord 用 remember 出的稳定 lambda
             //（内部读 rememberUpdatedState），否则每次重组 equals 失败都会强制重录。
-            val canRecordNav by rememberUpdatedState(!transitioning && onMainTabs && glassOn)
+            val canRecordNav by rememberUpdatedState(!transitioning && onMainTabs && !settingsOpen && glassOn)
             val navMustRecord: () -> Boolean = remember { { canRecordNav } }
-            val navRecordKey = remember(transitioning, onMainTabs, glassOn) {
-                listOf(transitioning, onMainTabs, glassOn)
+            val navRecordKey = remember(transitioning, onMainTabs, settingsOpen, glassOn) {
+                listOf(transitioning, onMainTabs, settingsOpen, glassOn)
             }
             // 主界面入场层：引导在场时缩到 1.36、透明，引导退场时弹回 1
             Box(
@@ -654,7 +698,26 @@ fun AppNavigation(
             // 三个主标签页共用一个 pager 宿主：随手势 1:1 滑动 + 弹簧吸附；
             // 打开 / 离开详情页仍走 iOS 视差 push/pop（见 iosPage）。
             iosPage(Screen.MainTabs.route) {
+                val bgDensity = LocalDensity.current
+                val bgBlurMaxPx = remember(bgDensity) { with(bgDensity) { 10.dp.toPx() } }
                 Box(Modifier.fillMaxSize()) {
+                // 下层主界面 + 底栏：设置展开时同帧纵深微缩至 0.92 + 柔焦模糊，收回时无滞后复原
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val mp = if (settingsOpen && onMainTabs) settingsMorphProgress.value.coerceIn(0f, 1f) else 0f
+                            val s = 1f - 0.08f * mp
+                            scaleX = s
+                            scaleY = s
+                            val blurPx = bgBlurMaxPx * mp
+                            renderEffect = if (mp > 0.004f && mp < 0.996f && blurPx > 0.3f) {
+                                BlurEffect(null, blurPx, blurPx, TileMode.Clamp)
+                            } else {
+                                null
+                            }
+                        },
+                ) {
                 MainTabs(
                     viewModel = viewModel,
                     modifier = if (glassOn) {
@@ -697,15 +760,6 @@ fun AppNavigation(
                     onNavigateToPanDirect = {
                         navController.navigate(Screen.PanDirect.route)
                     },
-                    onNavigateToUpdateSettings = {
-                        navController.navigate(Screen.UpdateSettings.route)
-                    },
-                    onNavigateToDownloads = {
-                        navController.navigate(Screen.Downloads.route)
-                    },
-                    onNavigateToAbout = {
-                        navController.navigate(Screen.About.route)
-                    },
                 )
                 val dockInset = softGlassDockInset()
                 val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -714,40 +768,87 @@ fun AppNavigation(
                     animationSpec = spring(dampingRatio = 1f, stiffness = 580f, visibilityThreshold = 0.001f),
                     label = "Soft glass dock visibility",
                 )
-                run {
-            // 底栏退场/回归动画（v2.5.38）：push 时底栏不再瞬间消失，而是
-            // 跟底层页一起被推走（左移 30% 屏宽）并渐隐——与页面转场同一
-            // 时点、同一曲线；pop 回主界面时从让位处滑回原位。退场动画
-            // 完成后才真正移除组合（此时新页已盖满全屏，移除无感）。
-            if (dockHidden < 0.999f) Box(
-                Modifier.align(Alignment.BottomCenter)
-            ) {
-                Box(
-                    Modifier
-                        .graphicsLayer {
-                            translationY = size.height * dockHidden
-                            alpha = 1f - dockHidden
+                if (dockHidden < 0.999f) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .graphicsLayer {
+                                translationY = size.height * dockHidden
+                                alpha = 1f - dockHidden
+                            },
+                    ) {
+                        var tabTarget by remember { mutableIntStateOf(mainPagerState.currentPage) }
+                        var tabJob by remember { mutableStateOf<Job?>(null) }
+                        val selectedIndex = if (tabJob?.isActive == true) tabTarget else mainPagerState.currentPage
+                        val onTabSelected: (Int) -> Unit = { index ->
+                            tabTarget = index
+                            tabJob = pagerScope.launch { mainPagerState.animateMainTabTo(index) }
                         }
-                ) {
-                // 点底栏翻页期间锁定目标页：直接读 currentPage 时，跨格动画经过中间页
-                // 会先 settle 到「我的」再 settle 到目标，胶囊看着像绕了一圈。
-                // 手指拖 pager 时没有翻页任务，仍按当前页 1:1 跟手。
-                var tabTarget by remember { mutableIntStateOf(mainPagerState.currentPage) }
-                var tabJob by remember { mutableStateOf<Job?>(null) }
-                val selectedIndex = if (tabJob?.isActive == true) tabTarget else mainPagerState.currentPage
-                val onTabSelected: (Int) -> Unit = { index ->
-                    tabTarget = index
-                    tabJob = pagerScope.launch { mainPagerState.animateMainTabTo(index) }
+                        val density = LocalDensity.current
+                        val pageBgArgb = iosBackground().toArgb()
+                        LinkGrabBottomBar(
+                            selectedTabIndex = { selectedIndex },
+                            onTabSelected = onTabSelected,
+                            onOpenSettings = {
+                                val activity = context as? Activity
+                                if (activity != null && settingsButtonBounds.width > 0f && SharedViewBridge.isSupported()) {
+                                    SettingsSessionStore.current = SettingsSession(
+                                        viewModelRef = WeakReference(viewModel),
+                                        boundsProvider = { settingsButtonBounds },
+                                    )
+                                    SharedViewBridge.launch(
+                                        activity = activity,
+                                        intent = SettingsActivity.createIntent(context),
+                                        sourceBoundsInWindow = settingsButtonBounds,
+                                        cornerRadiusPx = with(density) { 28.dp.toPx() },
+                                        backgroundColor = pageBgArgb,
+                                        captureFallbackSnapshot = false,
+                                        onFallback = {
+                                            settingsMorphCompleted = false
+                                            settingsOpen = true
+                                        },
+                                    )
+                                } else {
+                                    // 非金标联盟机型零延迟直接启动两段式正圆一镜到底
+                                    settingsMorphCompleted = false
+                                    settingsOpen = true
+                                }
+                            },
+                            onSettingsBoundsChanged = { bounds ->
+                                // 仅在未打开设置时记录按钮真实静止坐标，防止背景微缩时覆盖返回锚点
+                                if (!settingsOpen && bounds.width > 0f && bounds.height > 0f) {
+                                    settingsButtonBounds = bounds
+                                }
+                            },
+                            backdrop = liquidBackdrop,
+                            hideSettingsButton = settingsOpen,
+                            modifier = Modifier.padding(bottom = dockInset),
+                        )
+                    }
                 }
-                // 悬浮胶囊自己居中，这里只留底部安全距离
-                LinkGrabBottomBar(
-                    selectedTabIndex = { selectedIndex },
-                    onTabSelected = onTabSelected,
-                    backdrop = liquidBackdrop,
-                    modifier = Modifier.padding(bottom = dockInset),
-                )
-                } // 落位动画层
-            }
+                } // 下层主界面纵深退让层
+                if (settingsOpen) {
+                    SettingsMorphOverlay(
+                        viewModel = viewModel,
+                        sourceBounds = settingsButtonBounds,
+                        progressAnimatable = settingsMorphProgress,
+                        initialOpened = settingsMorphCompleted,
+                        backEnabled = onMainTabs,
+                        onOpenFinished = { settingsMorphCompleted = true },
+                        onClose = {
+                            settingsOpen = false
+                            settingsMorphCompleted = false
+                        },
+                        onNavigateToUpdateSettings = {
+                            navController.navigate(Screen.UpdateSettings.route)
+                        },
+                        onNavigateToDownloads = {
+                            navController.navigate(Screen.Downloads.route)
+                        },
+                        onNavigateToAbout = {
+                            navController.navigate(Screen.About.route)
+                        },
+                    )
                 }
             }
 

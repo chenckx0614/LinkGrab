@@ -18,9 +18,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,7 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -48,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +85,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
@@ -89,9 +93,29 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.nexioui.background.BgEffectBackground
+import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.internal.GlassDragStretchRatio
+import com.haooz.nexioui.internal.GlassDragTranslationDamping
+import com.haooz.nexioui.internal.computeDragTransform
+import com.haooz.nexioui.motion.ArcBendAxis
+import com.haooz.nexioui.motion.ArcBendShape
+import com.haooz.nexioui.motion.arcBend
 import com.haooz.softglass.GlassMaterialLevel
+import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
+import com.haooz.softglass.glass.CustomizeFill
+import com.haooz.softglass.glass.TokenTone
+import com.haooz.softglass.platform.isRuntimeShaderSupported
+import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.linkgrab.app.R
+import com.linkgrab.app.ui.glass.GlassSize
+import com.linkgrab.app.ui.glass.glassRecordingActive
+import com.linkgrab.app.ui.glass.rememberGlassBlurPx
+import com.linkgrab.app.ui.glass.rememberGlassStyle
+import com.linkgrab.app.ui.glass.softGlass
 import com.linkgrab.app.ui.theme.iosBlue
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -537,19 +561,25 @@ fun GuideScreen(
                             null
                         }
                     }
-                    // 形变铺满后就整块被解析页盖住了，此时别再画这一层：
-                    // 全屏渐变 + 12dp 模糊是这条动画里最贵的一笔
-                    .drawWithContent { if (morphP.value < 0.999f) drawContent() }
-                    .drawBehind { drawAurora(t1.value, t2.value, t3.value) },
+                    // 形变铺满后就整块被解析页盖住了，此时别再画这一层
+                    .drawWithContent { if (morphP.value < 0.999f) drawContent() },
             ) {
-                WelcomePage(
-                    bigScale = bigScale.value,
-                    bigAlpha = bigAlpha.value,
-                    footerProgress = titleProgress.value,
-                    arrowAlpha = if (renderPage >= 1) 0f else 1f,
-                    onButtonCoords = { arrowCoords = it },
-                    onNext = { goNext() },
-                )
+                GuideEffectBackground(
+                    dynamic = renderPage == 0 && !finishing,
+                    t1 = { t1.value },
+                    t2 = { t2.value },
+                    t3 = { t3.value },
+                ) { bgBackdrop ->
+                    WelcomePage(
+                        bigScale = bigScale.value,
+                        bigAlpha = bigAlpha.value,
+                        footerProgress = titleProgress.value,
+                        arrowAlpha = if (renderPage >= 1) 0f else 1f,
+                        backdrop = bgBackdrop,
+                        onButtonCoords = { arrowCoords = it },
+                        onNext = { goNext() },
+                    )
+                }
             }
 
             // ---- 预热层：用 0.4% 的不透明度把后两页按真实尺寸画一帧 ----
@@ -572,12 +602,13 @@ fun GuideScreen(
                         t1 = { t1.value },
                         t2 = { t2.value },
                         t3 = { t3.value },
-                    ) {
+                    ) { bgBackdrop ->
                         FeaturePage(
                             imageRes = R.drawable.guide_parse,
                             title = "这里可以进行解析",
                             subtitle = "图片、视频，粘贴链接就能保存",
                             enabled = false,
+                            backdrop = bgBackdrop,
                             onNext = {},
                         )
                     }
@@ -590,12 +621,13 @@ fun GuideScreen(
                         t2 = { t2.value },
                         t3 = { t3.value },
                         front = { GuideImageCard(imageRes = R.drawable.guide_parse) },
-                    ) {
+                    ) { bgBackdrop ->
                         FeaturePage(
                             imageRes = R.drawable.guide_history,
                             title = "这里可以看历史解析记录",
                             subtitle = "随时回看或再次下载已保存的内容",
                             enabled = false,
+                            backdrop = bgBackdrop,
                             onNext = {},
                         )
                     }
@@ -625,15 +657,17 @@ fun GuideScreen(
                     morphTy = { morphTy.value },
                     recede = { if (renderPage >= 2) flipP.value else 0f },
                     blurPx = morphBlurPx,
+                    dynamicBg = renderPage == 1 && !finishing,
                     t1 = { t1.value },
                     t2 = { t2.value },
                     t3 = { t3.value },
-                ) {
+                ) { bgBackdrop ->
                     FeaturePage(
                         imageRes = R.drawable.guide_parse,
                         title = "这里可以进行解析",
                         subtitle = "图片、视频，粘贴链接就能保存",
                         enabled = morphSettled && !flipStarted && !finishing,
+                        backdrop = bgBackdrop,
                         onCardCoords = { parseCoords = it },
                         cardAlpha = {
                             if (flipReversing) {
@@ -654,6 +688,7 @@ fun GuideScreen(
                     card = flipCard,
                     screenW = screenW,
                     screenH = screenH,
+                    dynamicBg = renderPage == 2 && !finishing,
                     t1 = { t1.value },
                     t2 = { t2.value },
                     t3 = { t3.value },
@@ -662,12 +697,13 @@ fun GuideScreen(
                     front = {
                         GuideImageCard(imageRes = R.drawable.guide_parse)
                     },
-                ) {
+                ) { bgBackdrop ->
                     FeaturePage(
                         imageRes = R.drawable.guide_history,
                         title = "这里可以看历史解析记录",
                         subtitle = "随时回看或再次下载已保存的内容",
                         enabled = flipSettled && !finishing,
+                        backdrop = bgBackdrop,
                         onCardCoords = { historyCoords = it },
                         cardAlpha = {
                             if (flip2Reversing) {
@@ -688,16 +724,18 @@ fun GuideScreen(
                     card = flip2Card,
                     screenW = screenW,
                     screenH = screenH,
+                    dynamicBg = renderPage == 3 && !finishing,
                     t1 = { t1.value },
                     t2 = { t2.value },
                     t3 = { t3.value },
                     front = {
                         GuideImageCard(imageRes = R.drawable.guide_history)
                     },
-                ) {
+                ) { bgBackdrop ->
                     MaterialPage(
                         selected = materialChoice,
                         enabled = flip2Settled && !finishing,
+                        backdrop = bgBackdrop,
                         onSelect = { level ->
                             if (level != materialChoice) {
                                 materialChoice = level
@@ -747,10 +785,11 @@ private fun MorphLayer(
     morphTy: () -> Float,
     recede: () -> Float,
     blurPx: Float,
+    dynamicBg: Boolean = false,
     t1: () -> Float,
     t2: () -> Float,
     t3: () -> Float,
-    content: @Composable () -> Unit,
+    content: @Composable (GlassBackdrop) -> Unit,
 ) {
     val ratio = if (screenW > 0f) (card.width / screenW).coerceIn(0f, 0.9f) else 0f
     val cardH = card.height
@@ -844,15 +883,21 @@ private fun MorphLayer(
                     ) {
                         this@drawWithContent.drawContent()
                     }
-                }
-                .drawBehind { drawAurora(t1(), t2(), t3()) },
+                },
         ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = morphContentAlpha(morphP()) },
-            ) {
-                content()
+            GuideEffectBackground(
+                dynamic = dynamicBg,
+                t1 = t1,
+                t2 = t2,
+                t3 = t3,
+            ) { bgBackdrop ->
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = morphContentAlpha(morphP()) },
+                ) {
+                    content(bgBackdrop)
+                }
             }
         }
     }
@@ -979,6 +1024,7 @@ private fun FlipLayer(
     card: Rect,
     screenW: Float,
     screenH: Float,
+    dynamicBg: Boolean = false,
     t1: () -> Float,
     t2: () -> Float,
     t3: () -> Float,
@@ -986,7 +1032,7 @@ private fun FlipLayer(
     // 被下一页（材质面板）压下去的程度：整页糊掉 + 压暗，自己不动
     recede: () -> Float = { 0f },
     blurPx: Float = 0f,
-    back: @Composable () -> Unit,
+    back: @Composable (GlassBackdrop) -> Unit,
 ) {
     val density = LocalDensity.current
     val cornerPx = with(density) { FLIP_CARD_CORNER_DP.dp.toPx() }
@@ -1045,9 +1091,21 @@ private fun FlipLayer(
                     }
                 }
                 .clip(revealShape)
-                .drawBehind { drawAurora(t1(), t2(), t3()) },
+                .arcBend(
+                    shape = ArcBendShape.InwardOutward,
+                    amplitude = { 0.30f * sin(PI.toFloat() * progress()) },
+                    axis = ArcBendAxis.Horizontal,
+                    visible = { progress() > 0.5f },
+                ),
         ) {
-            back()
+            GuideEffectBackground(
+                dynamic = dynamicBg,
+                t1 = t1,
+                t2 = t2,
+                t3 = t3,
+            ) { bgBackdrop ->
+                back(bgBackdrop)
+            }
         }
 
         // 正面：被拎起来的那张卡。落定后 alpha = 0 退出命中测试
@@ -1067,7 +1125,13 @@ private fun FlipLayer(
                     translationX = frame.dip
                     alpha = if (p <= 0.5f) 1f else 0f
                 }
-                .clip(cardShape),
+                .clip(cardShape)
+                .arcBend(
+                    shape = ArcBendShape.InwardOutward,
+                    amplitude = { 0.30f * sin(PI.toFloat() * progress()) },
+                    axis = ArcBendAxis.Horizontal,
+                    visible = { progress() <= 0.5f },
+                ),
         ) {
             front()
         }
@@ -1098,6 +1162,7 @@ private fun materialPreviewRes(level: GlassMaterialLevel): Int = when (level) {
 private fun MaterialPage(
     selected: GlassMaterialLevel,
     enabled: Boolean,
+    backdrop: GlassBackdrop,
     onSelect: (GlassMaterialLevel) -> Unit,
     onNext: () -> Unit,
 ) {
@@ -1149,6 +1214,7 @@ private fun MaterialPage(
         PageFooter(
             lastPage = true,
             enabled = enabled,
+            backdrop = backdrop,
             onClick = onNext,
         )
     }
@@ -1286,7 +1352,7 @@ private fun SourceButtonSnapshot(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Default.ArrowForward,
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                 contentDescription = null,
                 tint = iosBlue(),
                 modifier = Modifier.size(30.dp),
@@ -1295,7 +1361,46 @@ private fun SourceButtonSnapshot(
     }
 }
 
-/** 弥散渐变背景：四个色团各自游走。根层和每张引导页都画一遍（页面必须不透明）。 */
+/**
+ * 引导页流光背景：Android 13+ 直接启用内置 NexioUI（Apache-2.0）的 OS3 实时流光着色器
+ * [BgEffectBackground]，并将背景录进 [GlassBackdrop] 供底部圆形玻璃按钮实时折射采样；
+ * 低版本自动降级为弥散渐变 [drawAurora]。
+ */
+@Composable
+private fun GuideEffectBackground(
+    dynamic: Boolean,
+    t1: () -> Float,
+    t2: () -> Float,
+    t3: () -> Float,
+    content: @Composable BoxScope.(GlassBackdrop) -> Unit,
+) {
+    val bgBackdrop = rememberLayerBackdrop()
+    val glassOn = glassRecordingActive()
+    val shaderOk = remember { isRuntimeShaderSupported() }
+    if (shaderOk) {
+        BgEffectBackground(
+            dynamicBackground = dynamic,
+            isFullSize = true,
+            isDark = false,
+            timeScale = 0.85f,
+            modifier = Modifier.fillMaxSize(),
+            bgModifier = if (glassOn) Modifier.layerBackdrop(bgBackdrop) else Modifier,
+        ) {
+            content(bgBackdrop)
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (glassOn) Modifier.layerBackdrop(bgBackdrop) else Modifier)
+                .drawBehind { drawAurora(t1(), t2(), t3()) },
+        ) {
+            content(bgBackdrop)
+        }
+    }
+}
+
+/** 弥散渐变背景（低版本兜底）：四个色团各自游走。 */
 private fun DrawScope.drawAurora(t1: Float, t2: Float, t3: Float) {
     drawRect(AuroraBase)
     fun blob(cx: Float, cy: Float, radius: Float, color: Color) {
@@ -1336,6 +1441,7 @@ private fun WelcomePage(
     bigAlpha: Float,
     footerProgress: Float,
     arrowAlpha: Float,
+    backdrop: GlassBackdrop,
     onButtonCoords: (LayoutCoordinates) -> Unit,
     onNext: () -> Unit,
 ) {
@@ -1399,6 +1505,7 @@ private fun WelcomePage(
             entrance = footerProgress,
             arrowAlpha = arrowAlpha,
             enabled = footerProgress > 0.9f,
+            backdrop = backdrop,
             onButtonCoords = onButtonCoords,
             onClick = onNext,
         )
@@ -1412,6 +1519,7 @@ private fun FeaturePage(
     title: String,
     subtitle: String,
     enabled: Boolean,
+    backdrop: GlassBackdrop,
     onNext: () -> Unit,
     lastPage: Boolean = false,
     // 解析页用：截图卡片在屏幕上的坐标，翻面的源矩形
@@ -1462,29 +1570,32 @@ private fun FeaturePage(
         PageFooter(
             lastPage = lastPage,
             enabled = enabled,
+            backdrop = backdrop,
             onClick = onNext,
         )
     }
 }
 
 /**
- * 白色圆角卡片 + 实拍图。翻面时同一份内容被「拎起来」当正面卡，所以单独抽出来复用。
+ * 白色 G2 连续圆角卡片 + 实拍图。翻面时同一份内容被「拎起来」当正面卡，所以单独抽出来复用。
  */
 @Composable
 private fun GuideImageCard(
     imageRes: Int,
     modifier: Modifier = Modifier,
 ) {
+    val outerShape = remember { ContinuousRoundedRectangle(26.dp) }
+    val innerShape = remember { ContinuousRoundedRectangle(18.dp) }
     Box(
         modifier
             .shadow(
-                elevation = 30.dp,
-                shape = RoundedCornerShape(26.dp),
-                ambientColor = AuroraPurple.copy(alpha = 0.4f),
-                spotColor = AuroraPurple.copy(alpha = 0.4f),
+                elevation = 28.dp,
+                shape = outerShape,
+                ambientColor = AuroraPurple.copy(alpha = 0.35f),
+                spotColor = AuroraPurple.copy(alpha = 0.35f),
             )
-            .clip(RoundedCornerShape(26.dp))
-            .background(Color.White.copy(alpha = 0.85f))
+            .clip(outerShape)
+            .background(Color.White.copy(alpha = 0.88f))
             .padding(10.dp),
     ) {
         Image(
@@ -1493,18 +1604,18 @@ private fun GuideImageCard(
             contentScale = ContentScale.FillWidth,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp)),
+                .clip(innerShape),
         )
     }
 }
 
 /**
- * 页脚：一颗白色圆形玻璃按钮（参照课程表的引导页），末页换成对勾。
- * 圆点进度去掉了——圆形按钮本身就是视觉落点，再叠三个点太吵。
+ * 页脚：一颗真实柔光/液态玻璃圆形按钮（支持按压生长与拖动高光），末页换成对勾。
  */
 @Composable
 private fun PageFooter(
     lastPage: Boolean,
+    backdrop: GlassBackdrop,
     entrance: Float = 1f,
     arrowAlpha: Float = 1f,
     enabled: Boolean = true,
@@ -1523,6 +1634,7 @@ private fun PageFooter(
     ) {
         CircleGlassButton(
             lastPage = lastPage,
+            backdrop = backdrop,
             enabled = enabled,
             onCoords = onButtonCoords,
             onClick = onClick,
@@ -1530,30 +1642,82 @@ private fun PageFooter(
     }
 }
 
-/** 圆形玻璃按钮：白底 + 蓝箭头，带一圈柔光。 */
+/** 圆形玻璃按钮：实时 SoftGlass 采样底层 OS3 流光 + InteractiveHighlight 跟手按压拉伸。 */
 @Composable
 private fun CircleGlassButton(
     lastPage: Boolean,
+    backdrop: GlassBackdrop,
     enabled: Boolean = true,
     onCoords: ((LayoutCoordinates) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    val highlight = remember(scope) {
+        InteractiveHighlight(
+            animationScope = scope,
+            isDark = { false },
+        )
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val shapeBlock: () -> Shape = remember { { ContinuousCapsule } }
+    val glassStyle = rememberGlassStyle(fill = CustomizeFill(Color.White), tone = TokenTone)
+    val blurPx = rememberGlassBlurPx(GlassSize.Chrome)
+
     Box(
         Modifier
             .onGloballyPositioned { onCoords?.invoke(it) }
             .size(ButtonSize)
+            .graphicsLayer {
+                clip = false
+                val drag = computeDragTransform(
+                    width = size.width,
+                    height = size.height,
+                    fraction = 0f,
+                    pressProgress = highlight.pressProgress,
+                    offset = highlight.offset,
+                    density = this,
+                    stretchRatio = GlassDragStretchRatio,
+                    translationDamping = GlassDragTranslationDamping,
+                    pressScaleDp = 3f,
+                )
+                scaleX = drag.scaleX
+                scaleY = drag.scaleY
+                translationX = drag.translationX
+                translationY = drag.translationY
+            }
             .shadow(
                 elevation = 20.dp,
-                shape = CircleShape,
-                ambientColor = AuroraPurple.copy(alpha = 0.45f),
-                spotColor = AuroraPurple.copy(alpha = 0.55f),
+                shape = ContinuousCapsule,
+                ambientColor = AuroraPurple.copy(alpha = 0.40f),
+                spotColor = AuroraPurple.copy(alpha = 0.48f),
             )
-            .background(Color.White.copy(alpha = 0.94f), CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .softGlass(
+                backdrop = backdrop,
+                shape = shapeBlock,
+                style = glassStyle,
+                fallback = Color.White.copy(alpha = 0.92f),
+                blur = blurPx,
+                surface = { drawRect(Color.White.copy(alpha = 0.42f)) },
+            )
+            .border(0.8.dp, Color.White.copy(alpha = 0.78f), ContinuousCapsule)
+            .then(if (enabled) highlight.gestureModifier else Modifier)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .then(highlight.modifier)
+                .clip(ContinuousCapsule),
+        )
         Icon(
-            imageVector = if (lastPage) Icons.Default.Check else Icons.Default.ArrowForward,
+            imageVector = if (lastPage) Icons.Default.Check else Icons.AutoMirrored.Filled.ArrowForward,
             contentDescription = if (lastPage) "完成" else "下一步",
             tint = iosBlue(),
             modifier = Modifier.size(30.dp),

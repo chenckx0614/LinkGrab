@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -63,6 +64,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.linkgrab.app.ui.designsystem.LinkGrabUi
 import com.linkgrab.app.ui.designsystem.SettingsCard
 import com.linkgrab.app.ui.designsystem.PreferenceRow
+import com.haooz.softglass.GlassMaterialLevel
+import com.haooz.softglass.LocalGlassMaterialLevel
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
@@ -88,6 +91,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -468,33 +472,145 @@ fun IOS26Choice(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val isDark = isInDarkTheme()
+    val material = LocalGlassMaterialLevel.current
+    val glassOn = material != GlassMaterialLevel.NONE
     val shape = ContinuousCapsule
-    val background by animateColorAsState(
-        if (selected) colors.primaryContainer else iosTertiaryBackground(),
-        tween(180),
-        label = "ios26ChoiceBg",
-    )
+    val accent = iosBlue()
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val highlight = remember(scope, isDark) {
+        InteractiveHighlight(
+            animationScope = scope,
+            isDark = { isDark },
+        )
+    }
+    val interaction = remember { MutableInteractionSource() }
+
+    val topFill by animateColorAsState(
+        targetValue = when {
+            !glassOn && selected -> accent
+            !glassOn -> iosTertiaryBackground()
+            selected -> accent.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.84f else 0.90f)
+            isDark -> Color.White.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.16f else 0.13f)
+            else -> Color.White.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.82f else 0.78f)
+        },
+        animationSpec = tween(180),
+        label = "ios26ChoiceTop",
+    )
+    val bottomFill by animateColorAsState(
+        targetValue = when {
+            !glassOn && selected -> accent
+            !glassOn -> iosTertiaryBackground()
+            selected -> accent.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.68f else 0.78f)
+            isDark -> Color.White.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.06f else 0.07f)
+            else -> Color.White.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.44f else 0.56f)
+        },
+        animationSpec = tween(180),
+        label = "ios26ChoiceBottom",
+    )
+    val rimBrush = remember(selected, isDark, glassOn, material) {
+        if (!glassOn) {
+            null
+        } else if (selected) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.52f else 0.36f),
+                    Color.White.copy(alpha = 0.08f),
+                ),
+            )
+        } else if (isDark) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.28f else 0.20f),
+                    Color.White.copy(alpha = 0.06f),
+                ),
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.95f),
+                    Color.White.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.36f else 0.52f),
+                ),
+            )
+        }
+    }
+    val textColor by animateColorAsState(
+        targetValue = if (selected) Color.White else iosLabel(),
+        animationSpec = tween(160),
+        label = "ios26ChoiceText",
+    )
+
     Box(
         modifier = modifier
+            .graphicsLayer {
+                if (glassOn) {
+                    clip = false
+                    val drag = computeDragTransform(
+                        width = size.width,
+                        height = size.height,
+                        fraction = 0f,
+                        pressProgress = highlight.pressProgress,
+                        offset = highlight.offset,
+                        density = this,
+                        shapeAspectRatio = 1f,
+                        pressScaleDp = 2f,
+                    )
+                    scaleX = drag.scaleX
+                    scaleY = drag.scaleY
+                    translationX = drag.translationX
+                    translationY = drag.translationY
+                }
+            }
+            .then(
+                if (glassOn && !isDark) {
+                    Modifier.shadow(
+                        elevation = if (selected) 8.dp else 4.dp,
+                        shape = shape,
+                        ambientColor = if (selected) accent.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.08f),
+                        spotColor = if (selected) accent.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.10f),
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .clip(shape)
-            .background(background)
+            .background(Brush.verticalGradient(listOf(topFill, bottomFill)))
+            .then(
+                if (rimBrush != null) {
+                    Modifier.border(0.8.dp, rimBrush, shape)
+                } else {
+                    Modifier
+                },
+            )
             .heightIn(min = 35.dp)
             .semantics { this.selected = selected }
-            .clickable {
+            .then(if (glassOn) highlight.gestureModifier else Modifier)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Tab,
+            ) {
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                 onClick()
-            }
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            },
         contentAlignment = Alignment.Center,
     ) {
+        if (glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .then(highlight.modifier)
+                    .clip(shape),
+            )
+        }
         Text(
             label,
-            color = if (selected) colors.onPrimaryContainer else iosLabel(),
+            color = textColor,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             fontSize = 14.sp,
             letterSpacing = (-0.1).sp,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
         )
     }
 }
