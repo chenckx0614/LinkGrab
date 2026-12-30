@@ -3,8 +3,6 @@ package com.linkgrab.app.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -14,19 +12,22 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,52 +36,52 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -88,184 +89,87 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.haooz.nexioui.background.BgEffectBackground
+import androidx.compose.ui.util.lerp
 import com.haooz.nexioui.interaction.InteractiveHighlight
-import com.haooz.nexioui.internal.GlassDragStretchRatio
-import com.haooz.nexioui.internal.GlassDragTranslationDamping
-import com.haooz.nexioui.internal.computeDragTransform
-import com.haooz.nexioui.motion.ArcBendAxis
-import com.haooz.nexioui.motion.ArcBendShape
-import com.haooz.nexioui.motion.arcBend
+import com.haooz.nexioui.motion.OobeHomeSpringEasing
+import com.haooz.nexioui.motion.OobeSinOutEasing
 import com.haooz.softglass.GlassMaterialLevel
-import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.backdrop.backdrops.layerBackdrop
-import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
-import com.haooz.softglass.glass.CustomizeFill
-import com.haooz.softglass.glass.TokenTone
-import com.haooz.softglass.platform.isRuntimeShaderSupported
+import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.linkgrab.app.R
-import com.linkgrab.app.ui.glass.GlassSize
-import com.linkgrab.app.ui.glass.glassRecordingActive
-import com.linkgrab.app.ui.glass.rememberGlassBlurPx
-import com.linkgrab.app.ui.glass.rememberGlassStyle
-import com.linkgrab.app.ui.glass.softGlass
-import com.linkgrab.app.ui.theme.iosBlue
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import com.linkgrab.app.ui.motion.rememberScreenCornerRadiiPx
+import com.linkgrab.app.ui.motion.toShape
+import com.linkgrab.app.ui.theme.IOS26BackButton
+import com.linkgrab.app.ui.theme.LocalColorMode
+import com.linkgrab.app.ui.theme.LocalTopBarMaterialAlpha
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.sqrt
+import kotlinx.coroutines.launch
 
-private val AuroraPurple = Color(0xFF9698E7)
-private val AuroraPink = Color(0xFFEEC1DD)
-private val AuroraLavender = Color(0xFFD1D0EF)
-private val AuroraBase = Color(0xFFFCF8FB)
+// ---- 引导页固定浅色设计令牌：始终锁浅色以保证玻璃质感与图文高对比 ----
+private val GuideSkyTop = Color(0xFFE1EDFF)
+private val GuideSkyMid = Color(0xFFEFF5FF)
+private val GuideSkyBottom = Color(0xFFF8FBFF)
+private val GuideSheetTop = Color(0xFFEEF3FA)
+private val GuideSheetBottom = Color(0xFFF9FBFE)
+private val GuideOrbBlue = Color(0xFF81B6FF)
+private val GuideOrbIndigo = Color(0xFFA7B3FF)
+private val GuideOrbLilac = Color(0xFFE0C5F8)
 
-/** 引导页文字主色：背景是浅色弥散渐变，白字读不清，改用深靛蓝（同课程表）。 */
-private val GuideInk = Color(0xFF38325E)
+private val GuideInk = Color(0xFF141A29)
+private val GuideMuted = Color(0xFF626E84)
+private val GuideAccent = Color(0xFF1E6BFF)
+private val GuideAccentSoft = Color(0x161E6BFF)
+private val GuideHairline = Color(0x140F172A)
 
-/**
- * 收尾缩放的曲线：阻尼 0.65、角频率 10.5 的欠阻尼阶跃响应。
- * 缩小到 0.8 时会轻微过冲再落定，比线性收进去有「被推回去」的手感。
- */
-private val FinishSpringEasing = Easing { f ->
-    if (f <= 0f) {
-        0f
-    } else if (f >= 1f) {
-        1f
-    } else {
-        val damping = 0.65f
-        val omega = 10.5f
-        val omegaD = omega * sqrt(1f - damping * damping)
-        val envelope = exp((-damping * omega * f).toDouble()).toFloat()
-        1f - envelope * (cos(omegaD * f) + damping / sqrt(1f - damping * damping) * sin(omegaD * f))
-    }
-}
-
-/** 收尾淡出的曲线：正弦缓出，开头就走、不拖尾。 */
-private val FinishFadeEasing = Easing { f -> sin(f * PI.toFloat() / 2f) }
-
-/** 形变展开：四次方缓出，起步快、后段收得稳。 */
-private val MorphOpenEasing = Easing { f ->
-    val i = 1f - f
-    1f - i * i * i * i
-}
-
-/** 形变位移比缩放更陡一点，页面先到位、再收圆角。 */
-private val MorphTransEasing = Easing { f ->
-    val i = 1f - f
-    1f - i * i * i * i * i
-}
-
-/** 圆形按钮的可见直径（morph 的源矩形边长）。 */
-private val ButtonSize = 78.dp
-
-/** 按钮 → 整页的展开时长。 */
-private const val MORPH_OPEN_MILLIS = 580
-
-/** 形变位移单独一条时长（比缩放短一点）。 */
-private const val MORPH_TRANS_MILLIS = 520
-
-/** 卡片翻面时长。 */
-private const val FLIP_MILLIS = 520
-
-/** 下层页被压到后面时的缩小比例。 */
-private const val BACKGROUND_SHRINK = 0.9f
-
-/** 下层页被压到后面时的模糊（dp）。 */
-private const val BACKGROUND_BLUR_DP = 12f
-
-/** 展开过程中的压暗峰值。 */
-private const val MORPH_DIM = 0.5f
-
-/** 翻面过程中背景的压暗峰值。 */
-private const val FLIP_DIM = 0.5f
-
-/** 翻面的透视强度（相对屏宽）。 */
-private const val FLIP_CAMERA_RATIO = 0.1f
-
-/** 卡片圆角（dp），与内容卡一致。 */
-private const val FLIP_CARD_CORNER_DP = 26f
-
-/** 翻面时卡片横向「U 型侧摆」幅度（相对卡片宽度）。 */
-private const val FLIP_DIP_RATIO = 0.25f
-
-/** 材质页压在历史页上时，历史页的模糊（dp）。 */
-private const val FLIP2_BACKDROP_BLUR_DP = 7f
-
-/** 材质卡宽高比（裁出来的底栏胶囊 704×151），盒子按它定高，图正好铺满。 */
+private val WelcomeButtonSize = 84.dp
+private const val SETUP_STEP_COUNT = 3
 private const val MATERIAL_CARD_ASPECT = 704f / 151f
 
-/** 内容淡入在形变 40% 处结束。 */
-private const val CONTENT_FADE_END = 0.4f
+private const val ENTRANCE_MILLIS = 1350
+private const val BG_DEPTH_SHRINK = 0.10f
+private const val BG_DEPTH_BLUR_DP = 12f
+private const val BG_DEPTH_DIM = 0.14f
 
-/** 形变铺满后的圆角（dp）。全程保持圆角，收成直角那一下很硬。 */
-private const val MORPH_END_CORNER_DP = 36f
-
-/**
- * 回程末尾整层淡出的起点：圆缩到按钮大小时直接卸载，会「啪」地换成白色按钮，
- * 淡一下把这个交接抹平。
- */
-private const val MORPH_TAIL_FADE = 0.09f
-
-/** 回程末尾页面内容提前退干净的区域：否则按钮周围会浮出一张缩小的小卡片。 */
-private const val CONTENT_TAIL_START = 0.05f
-private const val CONTENT_TAIL_END = 0.30f
-
-/** 收尾时长：整层缩到 0.8、模糊、淡出，露出主界面。 */
 private const val FINISH_MILLIS = 360
-
-/** 收尾时整体缩小的比例。 */
-private const val FINISH_SHRINK = 0.2f
-
-/** 收尾时的最大模糊（dp）。 */
+private const val FINISH_SHRINK = 0.20f
 private const val FINISH_BLUR_DP = 8f
 
-/** 内容透明度：40% 进度时完全上屏。 */
-private fun morphFade(p: Float): Float = (p / CONTENT_FADE_END).coerceIn(0f, 1f)
+private val SheetOpenSpring = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 285f,
+    visibilityThreshold = 0.001f,
+)
+private val SheetCloseSpring = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 360f,
+    visibilityThreshold = 0.001f,
+)
+private val StepMorphEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private val CardFlipEasing = CubicBezierEasing(0.32f, 0.08f, 0.22f, 1f)
+private const val STEP_MORPH_MILLIS = 520
+private const val CARD_FLIP_MILLIS = 620
+private const val STEP_MORPH_MAX_BLUR_DP = 10f
 
 /**
- * 页面内容的实际透明度。
+ * 首启引导页（原创双层空间架构）：
  *
- * 内容在形变 5%→30% 这一段淡入淡出（比整页铺满早一截收干净）。收尾时圆已经缩到
- * 按钮大小，里面那张缩小的小卡片会从按钮四周露出来，看着像「按钮上闪了一下白卡」，
- * 所以在圆变小之前就让内容先退掉，最后只剩一个逐渐淡出的圆，跟按钮交接得干净。
- */
-private fun morphContentAlpha(p: Float): Float {
-    val t = ((p - CONTENT_TAIL_START) / (CONTENT_TAIL_END - CONTENT_TAIL_START)).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
-}
-
-/** 展开相位：smoothstep。卡片宽高、圆角、中心位移都读它，三者始终咬合。 */
-private fun flipGrow(p: Float): Float {
-    val t = p.coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
-}
-
-/**
- * 引导页（四页），转场照课程表的引导流程：
- *
- * 0) 欢迎：弥散渐变 + 大数字「4」+ LinkGrab，底部一颗白色圆形按钮；
- * 1) 解析：点按钮后整页**从这颗按钮长出来**——前 40% 是一个从小长到大的正圆，
- *    40% 之后圆展开成铺满全屏的圆角矩形（不是从头就是矩形）；
- * 2) 历史：点下一页时，解析页缩到 0.9、变模糊、压暗当背景，那张截图卡片被「拎起来」
- *    沿 U 型轨迹摆出去、边翻边长成整页，落到历史页；
- * 3) 材质：同一套翻面再来一次（源矩形是历史页那张截图卡），落定后四张材质实拍
- *    依次绕 Y 轴转正；每张底下是小字名字，点哪张就写哪一档，下面就是主界面。
- *
- * 末页对勾 → 整层缩到 0.8、模糊 8dp、淡出，主界面在下面同步弹进来。
+ * 1. **欢迎层（常驻底层）**：呼吸式动态光斑背景、圆形波纹揭示与扩散光环、
+ *    主字标「去模糊 + 微放大 + 上移」入场，底部一颗可交互的玻璃圆形前进按钮；
+ * 2. **向导层（从圆形按钮一镜到底展开）**：两段式正圆 → 连续圆角矩形展开，
+ *    同步驱动底层欢迎页实时微缩（0.90）与柔焦模糊（12dp）做纵深退让；
+ *    进入后背景色主动收束为安静瓷白浅蓝，让前景功能卡片与四档材质选择卡成为绝对主角；
+ * 3. **退场收尾**：点「开始使用」后整层按屏幕物理圆角裁切，弹簧缩至 0.80 + 模糊 8dp + 淡出，
+ *    底部主界面同步弹入，期间拦截所有触摸防止穿透。
  */
 @Composable
 fun GuideScreen(
@@ -276,1451 +180,1341 @@ fun GuideScreen(
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val blurSupported = remember { isRenderEffectSupported() }
+    val screenCorners = rememberScreenCornerRadiiPx()
 
-    // 用户想去哪一页：点击那一刻就写，动画从当前进度追过去（中途再点可以反悔）
-    var navTarget by remember { mutableIntStateOf(0) }
-    // 已经落定的页：决定下层哪些层还挂着（回程动画跑完才降级）
-    var page by remember { mutableIntStateOf(0) }
-    // 渲染用页 = 两者取大：去程要先挂上新层，回程要等旧层退干净再卸
-    val renderPage = maxOf(page, navTarget)
-
-    // 材质页当前选中的档位（点了立刻生效，主界面就在这层下面）
+    // 双层状态：setupVisible 控制向导层挂载；setupStep 决定当前步骤（0 解析 / 1 历史 / 2 材质）
+    var setupVisible by remember { mutableStateOf(false) }
+    var setupClosing by remember { mutableStateOf(false) }
+    var setupStep by remember { mutableIntStateOf(0) }
     var materialChoice by remember { mutableStateOf(initialMaterial) }
 
-    // 欢迎页 → 解析页：形变进度（裁切 / 缩放共一条，位移另算一条）
-    val morphP = remember { Animatable(0f) }
-    val morphTy = remember { Animatable(0f) }
+    // 圆形按钮窗口坐标与形变进度（用普通 MutableFloatState 避免逐帧重组欢迎层）
+    var ctaBounds by remember { mutableStateOf(Rect.Zero) }
+    var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
+    val sheetProgress = remember { Animatable(0f) }
+    val bgDepth = remember { mutableFloatStateOf(0f) }
 
-    // 解析页 → 历史页：卡片翻面
-    val flipP = remember { Animatable(0f) }
-
-    // 历史页 → 材质页：同一套翻面，源矩形换成历史页那张截图卡
-    val flip2P = remember { Animatable(0f) }
-
-    // 源矩形：按点击那一刻的屏幕坐标取，避开图层缩放的干扰
-    var arrowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var parseCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var historyCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var buttonRect by remember { mutableStateOf(Rect.Zero) }
-    var flipCard by remember { mutableStateOf(Rect.Zero) }
-    var flip2Card by remember { mutableStateOf(Rect.Zero) }
-
-    val morphBlurPx = with(density) { BACKGROUND_BLUR_DP.dp.toPx() }
-
-    val morphSettled by remember { derivedStateOf { morphP.value >= 0.999f } }
-    val flipStarted by remember { derivedStateOf { flipP.value > 0.001f } }
-    val flipSettled by remember { derivedStateOf { flipP.value >= 0.999f } }
-    val flip2Settled by remember { derivedStateOf { flip2P.value >= 0.999f } }
-
-    // 翻面是不是在往回走。回程不再让原卡片跟着淡入——飞回来的那张卡在落定前
-    // 一直比原卡偏一点，两张一起显示就是「图片下面还有一张」。
-    var flipReversing by remember { mutableStateOf(false) }
-    var flip2Reversing by remember { mutableStateOf(false) }
-
-    // ---- 预热：欢迎页停留时把后两页在真实尺寸上画一帧（几乎全透明） ----
-    // 位图解码、字体排版、裁切路径、模糊着色器都会在这一帧里初始化，
-    // 点「下一步」的第一帧就不会卡一下。
-    var warming by remember { mutableStateOf(false) }
-    var warmCard by remember { mutableStateOf(Rect.Zero) }
-
-    // ---- 首页入场：背景淡入 → 大数字弹性放大 → 文案上浮（错峰） ----
-    val bgAlpha = remember { Animatable(0f) }
-    val bigScale = remember { Animatable(0.35f) }
-    val bigAlpha = remember { Animatable(0f) }
-    val titleProgress = remember { Animatable(0f) }
+    // 欢迎页单一时间线入场进度（0 -> 1）
+    val entrance = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        launch { bgAlpha.animateTo(1f, tween(550)) }
-        delay(180)
-        launch { bigAlpha.animateTo(1f, tween(350)) }
-        bigScale.animateTo(
-            1f,
-            spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
-        )
-    }
-    LaunchedEffect(Unit) {
-        delay(420)
-        titleProgress.animateTo(1f, tween(520))
+        entrance.animateTo(1f, tween(ENTRANCE_MILLIS, easing = LinearEasing))
     }
 
-    // 等欢迎页入场稳定后再预热，别和入场动画抢帧
-    LaunchedEffect(Unit) {
-        delay(700)
-        if (renderPage == 0) {
-            val c = arrowCoords?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
-            if (c.width > 1f) {
-                warmCard = c
-                warming = true
-                delay(140)
-                warming = false
-            }
-        }
-    }
-
-    // ---- 收尾：整层缩到 0.8 + 模糊 8dp + 淡出，下面的主界面同时弹进来 ----
+    // 退场收尾动画
     var finishing by remember { mutableStateOf(false) }
     val finishScale by animateFloatAsState(
         targetValue = if (finishing) 1f else 0f,
-        animationSpec = tween(FINISH_MILLIS, easing = FinishSpringEasing),
+        animationSpec = tween(FINISH_MILLIS, easing = OobeHomeSpringEasing),
         label = "guideFinishScale",
     )
     val finishAlpha by animateFloatAsState(
         targetValue = if (finishing) 1f else 0f,
-        animationSpec = tween(FINISH_MILLIS, easing = FinishFadeEasing),
+        animationSpec = tween(FINISH_MILLIS, easing = OobeSinOutEasing),
         label = "guideFinishAlpha",
+        finishedListener = { if (it >= 1f) onFinished() },
     )
-    val finishBlurPx = with(density) { FINISH_BLUR_DP.dp.toPx() }
-    LaunchedEffect(finishing) {
-        if (finishing) {
-            delay(FINISH_MILLIS.toLong())
-            onFinished()
+    val finishBlurPx = remember(density) { with(density) { FINISH_BLUR_DP.dp.toPx() } }
+    val finishClipShape = remember(screenCorners, density) {
+        if (screenCorners.maxRadius > 0f) screenCorners.toShape(density) else null
+    }
+
+    fun openSetup() {
+        if (setupVisible || finishing) return
+        setupClosing = false
+        setupStep = 0
+        scope.launch {
+            sheetProgress.snapTo(0f)
+            bgDepth.floatValue = 0f
+            setupVisible = true
+            // 先上屏起点正圆态一帧，再启动展开动画，消除首帧跳闪
+            withFrameNanos { }
+            sheetProgress.animateTo(1f, SheetOpenSpring)
         }
     }
 
-    // 翻页动画由一个「目标页」驱动，而不是点一次锁一次：
-    // 动画途中改目标，[LaunchedEffect] 会取消上一条协程、从当前进度接着走，
-    // 所以去程点返回能立刻倒回来，回程点前进也能立刻再翻出去。
-    var navigating by remember { mutableStateOf(false) }
+    fun closeSetupToWelcome() {
+        if (!setupVisible || setupClosing || finishing) return
+        setupClosing = true
+        scope.launch {
+            sheetProgress.animateTo(0f, SheetCloseSpring)
+            bgDepth.floatValue = 0f
+            setupVisible = false
+            setupClosing = false
+        }
+    }
 
-    fun goNext() {
+    fun handleBack() {
+        if (finishing || !setupVisible) return
+        if (setupStep > 0) {
+            setupStep--
+        } else {
+            closeSetupToWelcome()
+        }
+    }
+
+    fun triggerFinish() {
         if (finishing) return
-        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-        if (navTarget >= 3) {
-            // 先让主界面开始弹入，再把自己收进屏幕里
-            onFinishStart()
-            finishing = true
-            return
-        }
-        // 源矩形取点击这一刻的坐标。动画途中不重取：此时卡片正带着缩放/位移，
-        // 取到的会是个缩小的框；而且中途接着走用的还是同一张卡。
-        if (!navigating) {
-            when (navTarget) {
-                0 -> buttonRect = arrowCoords
-                    ?.takeIf { it.isAttached }
-                    ?.boundsInRoot()
-                    ?: Rect.Zero
+        finishing = true
+        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        onFinishStart()
+    }
 
-                1 -> flipCard = parseCoords
-                    ?.takeIf { it.isAttached }
-                    ?.boundsInRoot()
-                    ?: Rect.Zero
+    BackHandler(enabled = setupVisible && !finishing) { handleBack() }
 
-                2 -> flip2Card = historyCoords
-                    ?.takeIf { it.isAttached }
-                    ?.boundsInRoot()
-                    ?: Rect.Zero
+    // 底层不缩放纯色垫底，防止退场缩小时四角露黑
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { overlayOrigin = it.boundsInWindow().topLeft }
+            .drawBehind {
+                drawRect(
+                    brush = Brush.verticalGradient(listOf(GuideSkyTop, GuideSkyMid, GuideSkyBottom)),
+                    alpha = 1f - finishAlpha,
+                )
             }
-        }
-        navTarget += 1
-    }
-
-    /**
-     * 返回上一页：把去程那条动画倒着播一遍。
-     *
-     * 页状态（[page]）要等动画跑完才降级，让 [FlipLayer] 自己从整页缩回卡片；
-     * 落定那一刻背面已经换回正面，与解析页上那张卡完全重合，此时再切页不会跳。
-     * 动画途中按下同样有效——直接改目标，动画从当前位置掉头。
-     */
-    fun goBack() {
-        if (finishing || navTarget <= 0) return
-        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-        navTarget -= 1
-    }
-
-    LaunchedEffect(navTarget) {
-        val target = navTarget
-        navigating = true
-        // 翻面在往回退时，原卡片要先藏起来：飞回来的那张在落定前一直比它偏一点，
-        // 两张一起显示会看出「图片下面还压着一张」。按进度判断方向而不是按页号——
-        // 去程半路被打断时页号还没变，但翻面已经在往回走了。
-        val flipTo = if (target >= 2) 1f else 0f
-        val flip2To = if (target >= 3) 1f else 0f
-        flipReversing = flipTo < flipP.value
-        flip2Reversing = flip2To < flip2P.value
-        coroutineScope {
-            val morphTo = if (target >= 1) 1f else 0f
-            if (morphP.value != morphTo) {
-                val forward = morphTo > morphP.value
-                launch {
-                    morphP.animateTo(
-                        morphTo,
-                        tween(
-                            MORPH_OPEN_MILLIS,
-                            // 去程「先快后慢」；回程倒放会一瞬塌掉再慢慢挪，改用对称曲线
-                            easing = if (forward) MorphOpenEasing else FastOutSlowInEasing,
-                        ),
-                    )
+            // 退场期间吞掉全部点击，防止连点穿透到底下的主界面
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (finishing) down.consume()
                 }
-            }
-            if (morphTy.value != morphTo) {
-                val forward = morphTo > morphTy.value
-                launch {
-                    morphTy.animateTo(
-                        morphTo,
-                        tween(
-                            MORPH_TRANS_MILLIS,
-                            easing = if (forward) MorphTransEasing else FastOutSlowInEasing,
-                        ),
-                    )
-                }
-            }
-            if (flipP.value != flipTo) {
-                launch { flipP.animateTo(flipTo, tween(FLIP_MILLIS, easing = FastOutSlowInEasing)) }
-            }
-            if (flip2P.value != flip2To) {
-                launch { flip2P.animateTo(flip2To, tween(FLIP_MILLIS, easing = FastOutSlowInEasing)) }
-            }
-        }
-        page = target
-        flipReversing = false
-        flip2Reversing = false
-        navigating = false
-    }
-
-    // 非首页都支持返回上一页（系统返回手势 / 返回键），动画途中也能打断
-    BackHandler(enabled = (page > 0 || navTarget > 0) && !finishing) { goBack() }
-
-    // ---- 流动渐变：三个色团各自以不同周期缓慢游走（只在绘制阶段读，不触发重组） ----
-    val aurora = rememberInfiniteTransition(label = "aurora")
-    val t1 = aurora.animateFloat(
-        0f, (2f * Math.PI).toFloat(),
-        infiniteRepeatable(tween(13000, easing = LinearEasing), RepeatMode.Restart),
-        label = "t1",
-    )
-    val t2 = aurora.animateFloat(
-        0f, (2f * Math.PI).toFloat(),
-        infiniteRepeatable(tween(19000, easing = LinearEasing), RepeatMode.Restart),
-        label = "t2",
-    )
-    val t3 = aurora.animateFloat(
-        0f, (2f * Math.PI).toFloat(),
-        infiniteRepeatable(tween(11000, easing = LinearEasing), RepeatMode.Restart),
-        label = "t3",
-    )
-
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val screenW = constraints.maxWidth.toFloat()
-        val screenH = constraints.maxHeight.toFloat()
-
-        // 触摸兜底：引导是盖在主界面上的浮层，卡片之间、文字周围的空档也必须吃掉，
-        // 否则点空处会穿透到下面那页的底栏按钮、滑动还会翻下面那页。
-        // 放在最底下当垫子，页内的按钮在它上面，照样点得到。
-        Box(
-            Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent().changes.forEach { it.consume() }
-                        }
-                    }
-                },
-        )
-
-        // 兜底底色：页面缩小 / 淡出时四角露出的仍是引导底色（跟着一起淡，露出主界面）。
-        // 只有收尾真的缩小了才画——平时它被欢迎页整块盖住，白画一次全屏渐变。
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = 1f - finishAlpha }
-                .drawBehind {
-                    if (finishAlpha > 0.001f) drawAurora(t1.value, t2.value, t3.value)
-                },
-        )
-
-        Box(
-            Modifier
+            },
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    // 收尾：整层（背景、页面、按钮一起）缩到 0.8、模糊、淡出
-                    val s = finishScale
-                    val shrink = 1f - FINISH_SHRINK * s
-                    scaleX = shrink
-                    scaleY = shrink
                     alpha = 1f - finishAlpha
-                    val r = finishBlurPx * s
-                    renderEffect = if (r > 0.01f) {
-                        BlurEffect(null, r, r, TileMode.Clamp)
+                    val radius = finishBlurPx * finishScale
+                    renderEffect = if (blurSupported && radius > 0.3f) {
+                        BlurEffect(null, radius, radius, TileMode.Clamp)
                     } else {
                         null
                     }
+                }
+                .graphicsLayer {
+                    val s = 1f - FINISH_SHRINK * finishScale
+                    scaleX = s
+                    scaleY = s
+                    if (finishing && finishClipShape != null) {
+                        shape = finishClipShape
+                        clip = true
+                    }
                 },
         ) {
-            // ---- 欢迎页：常驻在底下，形变时缩到 0.9 并糊掉，当作背景 ----
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val p = morphP.value
-                        val s = 1f + (BACKGROUND_SHRINK - 1f) * p
-                        scaleX = s
-                        scaleY = s
-                        val r = morphBlurPx * p
-                        renderEffect = if (r > 0.01f) {
-                            BlurEffect(null, r, r, TileMode.Clamp)
+            val screenW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+            val screenH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+
+            // 1. 欢迎层（常驻实时绘制；向导层展开时实时做微缩 + 模糊 + 压暗纵深退让）
+            GuideWelcomeLayer(
+                entrance = { entrance.value },
+                depthProgress = bgDepth,
+                blurSupported = blurSupported,
+                hideCta = setupVisible,
+                onCtaBoundsChanged = { bounds ->
+                    if (!setupVisible && bounds.width > 1f && bounds.height > 1f) {
+                        ctaBounds = bounds
+                    }
+                },
+                onContinue = {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    openSetup()
+                },
+            )
+
+            // 2. 向导层：从底部圆形玻璃按钮两段式一镜到底展开成全屏瓷白向导页
+            if (setupVisible) {
+                val p = sheetProgress.value.coerceIn(0f, 1f)
+                bgDepth.floatValue = p
+                GuideSetupMorphSheet(
+                    progress = p,
+                    sourceBounds = ctaBounds,
+                    overlayOrigin = overlayOrigin,
+                    screenW = screenW,
+                    screenH = screenH,
+                    endCornerPx = maxOf(screenCorners.maxRadius, with(density) { 28.dp.toPx() }),
+                    blurSupported = blurSupported,
+                    closing = setupClosing,
+                    step = setupStep,
+                    materialChoice = materialChoice,
+                    onSelectMaterial = { level ->
+                        if (level != materialChoice) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            materialChoice = level
+                            onMaterialSelected(level)
+                        }
+                    },
+                    onBack = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        handleBack()
+                    },
+                    onNext = {
+                        if (setupStep < SETUP_STEP_COUNT - 1) {
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            setupStep++
                         } else {
-                            null
+                            triggerFinish()
                         }
-                    }
-                    // 形变铺满后就整块被解析页盖住了，此时别再画这一层
-                    .drawWithContent { if (morphP.value < 0.999f) drawContent() },
-            ) {
-                GuideEffectBackground(
-                    dynamic = renderPage == 0 && !finishing,
-                    t1 = { t1.value },
-                    t2 = { t2.value },
-                    t3 = { t3.value },
-                ) { bgBackdrop ->
-                    WelcomePage(
-                        bigScale = bigScale.value,
-                        bigAlpha = bigAlpha.value,
-                        footerProgress = titleProgress.value,
-                        arrowAlpha = if (renderPage >= 1) 0f else 1f,
-                        backdrop = bgBackdrop,
-                        onButtonCoords = { arrowCoords = it },
-                        onNext = { goNext() },
-                    )
-                }
-            }
-
-            // ---- 预热层：用 0.4% 的不透明度把后两页按真实尺寸画一帧 ----
-            // 位图解码、字体排版、裁切路径、模糊着色器都会在这一帧里建好，
-            // 点「下一步」时第一帧就不会卡一下。只在欢迎页停留时跑，用户看不见。
-            if (warming && renderPage == 0 && warmCard.width > 1f) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = 0.004f },
-                ) {
-                    MorphLayer(
-                        card = warmCard,
-                        screenW = screenW,
-                        screenH = screenH,
-                        morphP = { 0.62f },
-                        morphTy = { 1f },
-                        recede = { 0f },
-                        blurPx = morphBlurPx,
-                        t1 = { t1.value },
-                        t2 = { t2.value },
-                        t3 = { t3.value },
-                    ) { bgBackdrop ->
-                        FeaturePage(
-                            imageRes = R.drawable.guide_parse,
-                            title = "这里可以进行解析",
-                            subtitle = "图片、视频，粘贴链接就能保存",
-                            enabled = false,
-                            backdrop = bgBackdrop,
-                            onNext = {},
-                        )
-                    }
-                    FlipLayer(
-                        progress = { 0.55f },
-                        card = warmCard,
-                        screenW = screenW,
-                        screenH = screenH,
-                        t1 = { t1.value },
-                        t2 = { t2.value },
-                        t3 = { t3.value },
-                        front = { GuideImageCard(imageRes = R.drawable.guide_parse) },
-                    ) { bgBackdrop ->
-                        FeaturePage(
-                            imageRes = R.drawable.guide_history,
-                            title = "这里可以看历史解析记录",
-                            subtitle = "随时回看或再次下载已保存的内容",
-                            enabled = false,
-                            backdrop = bgBackdrop,
-                            onNext = {},
-                        )
-                    }
-                    // 材质页那四张实拍也要在这里解码一次，否则第 4 页第一帧会卡
-                    Box(
-                        Modifier
-                            .size(1.dp)
-                            .graphicsLayer { alpha = 0.004f },
-                    ) {
-                        materialOptions.forEach { (level, _) ->
-                            Image(
-                                painter = painterResource(materialPreviewRes(level)),
-                                contentDescription = null,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ---- 解析页：住在形变层里，从按钮长成整页；翻面时退到后面当背景 ----
-            if (renderPage >= 1) {
-                MorphLayer(
-                    card = buttonRect,
-                    screenW = screenW,
-                    screenH = screenH,
-                    morphP = { morphP.value },
-                    morphTy = { morphTy.value },
-                    recede = { if (renderPage >= 2) flipP.value else 0f },
-                    blurPx = morphBlurPx,
-                    dynamicBg = renderPage == 1 && !finishing,
-                    t1 = { t1.value },
-                    t2 = { t2.value },
-                    t3 = { t3.value },
-                ) { bgBackdrop ->
-                    FeaturePage(
-                        imageRes = R.drawable.guide_parse,
-                        title = "这里可以进行解析",
-                        subtitle = "图片、视频，粘贴链接就能保存",
-                        enabled = morphSettled && !flipStarted && !finishing,
-                        backdrop = bgBackdrop,
-                        onCardCoords = { parseCoords = it },
-                        cardAlpha = {
-                            if (flipReversing) {
-                                0f
-                            } else {
-                                1f - (flipP.value / 0.18f).coerceIn(0f, 1f)
-                            }
-                        },
-                        onNext = { goNext() },
-                    )
-                }
-            }
-
-            // ---- 历史页：从翻转的卡片背面转进来；翻去材质页时退到后面糊掉 ----
-            if (renderPage >= 2) {
-                FlipLayer(
-                    progress = { flipP.value },
-                    card = flipCard,
-                    screenW = screenW,
-                    screenH = screenH,
-                    dynamicBg = renderPage == 2 && !finishing,
-                    t1 = { t1.value },
-                    t2 = { t2.value },
-                    t3 = { t3.value },
-                    recede = { flip2P.value },
-                    blurPx = with(density) { FLIP2_BACKDROP_BLUR_DP.dp.toPx() },
-                    front = {
-                        GuideImageCard(imageRes = R.drawable.guide_parse)
                     },
-                ) { bgBackdrop ->
-                    FeaturePage(
-                        imageRes = R.drawable.guide_history,
-                        title = "这里可以看历史解析记录",
-                        subtitle = "随时回看或再次下载已保存的内容",
-                        enabled = flipSettled && !finishing,
-                        backdrop = bgBackdrop,
-                        onCardCoords = { historyCoords = it },
-                        cardAlpha = {
-                            if (flip2Reversing) {
-                                0f
-                            } else {
-                                1f - (flip2P.value / 0.18f).coerceIn(0f, 1f)
-                            }
-                        },
-                        onNext = { goNext() },
-                    )
-                }
-            }
-
-            // ---- 材质页：再翻一次面，落定后四张实拍依次转正 ----
-            if (renderPage >= 3) {
-                FlipLayer(
-                    progress = { flip2P.value },
-                    card = flip2Card,
-                    screenW = screenW,
-                    screenH = screenH,
-                    dynamicBg = renderPage == 3 && !finishing,
-                    t1 = { t1.value },
-                    t2 = { t2.value },
-                    t3 = { t3.value },
-                    front = {
-                        GuideImageCard(imageRes = R.drawable.guide_history)
-                    },
-                ) { bgBackdrop ->
-                    MaterialPage(
-                        selected = materialChoice,
-                        enabled = flip2Settled && !finishing,
-                        backdrop = bgBackdrop,
-                        onSelect = { level ->
-                            if (level != materialChoice) {
-                                materialChoice = level
-                                // 主界面就在这层下面，设置一写就换外观，收尾时已经是选好的样子
-                                onMaterialSelected(level)
-                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            }
-                        },
-                        onNext = { goNext() },
-                    )
-                }
-            }
-
-            // ---- 源图快照：那颗圆形按钮跟着页面顶边走，边放大边淡出 ----
-            if (renderPage >= 1) {
-                SourceButtonSnapshot(
-                    card = buttonRect,
-                    screenW = screenW,
-                    screenH = screenH,
-                    morphP = { morphP.value },
-                    morphTy = { morphTy.value },
                 )
             }
         }
-
     }
 }
 
-/**
- * 形变层：一页从 [card] 那块矩形长成整页。
- *
- * 几何照「卡片 ⇄ 全屏」那套：
- * 缩放比例从卡片占屏宽的比例长到 1，位移把卡片中心送到屏幕中心，裁切高度从卡片高长到整屏高。
- *
- * 裁切形状是这条动效的关键——**前 40% 一直是个正圆**（直径 = 页面当前可见高度，
- * 圆心在页面顶边中点），40% 之后圆才横向撑开、竖向长满、圆角收到直角。
- * 内容在 40% 时完全淡入，所以画面读起来是「圆里先透出内容，再把圆展开成整页」。
- *
- * @param recede 被下一页压下去的程度（0~1）：缩到 0.9 + 模糊，当翻面的背景
- */
+/** 欢迎层：动态呼吸光斑 + 扩散波纹光环 + 主字标去模糊落位 + 圆形玻璃前进按钮。 */
 @Composable
-private fun MorphLayer(
-    card: Rect,
-    screenW: Float,
-    screenH: Float,
-    morphP: () -> Float,
-    morphTy: () -> Float,
-    recede: () -> Float,
-    blurPx: Float,
-    dynamicBg: Boolean = false,
-    t1: () -> Float,
-    t2: () -> Float,
-    t3: () -> Float,
-    content: @Composable (GlassBackdrop) -> Unit,
-) {
-    val ratio = if (screenW > 0f) (card.width / screenW).coerceIn(0f, 0.9f) else 0f
-    val cardH = card.height
-    val endCornerPx = with(LocalDensity.current) { MORPH_END_CORNER_DP.dp.toPx() }
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                // 回程末尾圆已经缩到按钮大小，直接卸载会闪一下，这里让它淡掉
-                alpha = (morphP() / MORPH_TAIL_FADE).coerceIn(0f, 1f)
-            }
-            // 翻面落定后整层被下一页盖住，不再绘制（省一次全屏极光 + 模糊）
-            .drawWithContent { if (recede() < 0.999f) drawContent() },
-    ) {
-        // 压暗下层（不参与缩放裁切）。铺满那一帧就撤掉：此时页面已经全屏盖住
-        Box(
-            Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val p = morphP()
-                    if (p < 1f) {
-                        val a = p * MORPH_DIM
-                        if (a > 0.001f) drawRect(Color.Black.copy(alpha = a))
-                    }
-                },
-        )
-
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val p = morphP()
-                    val ty = morphTy()
-                    val fb = recede()
-                    val scale = (ratio + (1f - ratio) * p).coerceAtLeast(0.05f)
-                    val targetCenterY = card.center.y + (screenH / 2f - card.center.y) * ty
-                    val translateY = targetCenterY - screenH / 2f * (1f - scale) -
-                        (cardH + (screenH - cardH) * p) / 2f
-
-                    // 被翻面压下去：整页缩到 0.9 并模糊，卡片自己会从上面长出去
-                    val shrink = 1f + (BACKGROUND_SHRINK - 1f) * fb
-                    transformOrigin = TransformOrigin(0.5f, 0.5f)
-                    scaleX = scale * shrink
-                    scaleY = scale * shrink
-                    translationX = (card.center.x - screenW / 2f) * (1f - p)
-                    translationY = translateY
-
-                    val r = blurPx * fb
-                    renderEffect = if (r > 0.01f) {
-                        BlurEffect(null, r, r, TileMode.Clamp)
-                    } else {
-                        null
-                    }
-                }
-                .drawWithContent {
-                    val p = morphP()
-                    if (p >= 1f) {
-                        drawContent()
-                        return@drawWithContent
-                    }
-                    val scale = (ratio + (1f - ratio) * p).coerceAtLeast(0.05f)
-                    // 页面可见高度（页面坐标系），圆角与裁切都按它推
-                    val bottom = ((cardH + (screenH - cardH) * p) / scale)
-                        .coerceIn(0f, size.height)
-                    if (bottom <= 0f) return@drawWithContent
-
-                    // k = 0 时是正圆，k = 1 时是铺满全屏的圆角矩形
-                    val k = ((p - CONTENT_FADE_END) / (1f - CONTENT_FADE_END)).coerceIn(0f, 1f)
-                    val diameter = min(size.width, bottom)
-                    fun lerp(from: Float, to: Float) = from + (to - from) * k
-                    val left = lerp((size.width - diameter) / 2f, 0f)
-                    val right = lerp((size.width + diameter) / 2f, size.width)
-                    val height = lerp(diameter, bottom)
-                    // 圆角收到一个卡片等级的圆角就停住：一路收到直角，中途会明显「变方」
-                    val radius = lerp(diameter / 2f, endCornerPx)
-                    val w = right - left
-                    if (w <= 0f || height <= 0f) return@drawWithContent
-
-                    val shape = ContinuousRoundedRectangle(min(radius, min(w, height) / 2f))
-                    val outline = shape.createOutline(
-                        Size(w, height),
-                        LayoutDirection.Ltr,
-                        this,
-                    )
-                    clipPath(
-                        Path().apply {
-                            addOutline(outline)
-                            translate(Offset(left, 0f))
-                        },
-                    ) {
-                        this@drawWithContent.drawContent()
-                    }
-                },
-        ) {
-            GuideEffectBackground(
-                dynamic = dynamicBg,
-                t1 = t1,
-                t2 = t2,
-                t3 = t3,
-            ) { bgBackdrop ->
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = morphContentAlpha(morphP()) },
-                ) {
-                    content(bgBackdrop)
-                }
-            }
-        }
-    }
-}
-
-/** 一帧的翻面几何，正反面共用同一套公式。 */
-private class FlipFrame {
-    var width = 0f
-    var height = 0f
-    var scale = 1f
-    var visibleWidth = 0f
-    var visibleHeight = 0f
-    var centerX = 0f
-    var centerY = 0f
-    var dip = 0f
-
-    fun update(
-        p: Float,
-        cardLeft: Float,
-        cardTop: Float,
-        cardWidth: Float,
-        cardHeight: Float,
-        screenWidth: Float,
-        screenHeight: Float,
-    ) {
-        val grown = flipGrow(p)
-        width = cardWidth + (screenWidth - cardWidth) * grown
-        height = cardHeight + (screenHeight - cardHeight) * grown
-        // 缩放基准取宽度：grow = 0 时正好是卡片宽，grow = 1 时正好整屏
-        scale = if (screenWidth > 0f) (width / screenWidth).coerceAtLeast(0.0001f) else 1f
-        dip = cardWidth * FLIP_DIP_RATIO * sin(PI.toFloat() * p)
-        visibleWidth = width / scale
-        visibleHeight = height / scale
-        val startX = cardLeft + cardWidth / 2f
-        val startY = cardTop + cardHeight / 2f
-        centerX = startX + (screenWidth / 2f - startX) * grown + dip
-        centerY = startY + (screenHeight / 2f - startY) * grown
-    }
-}
-
-/** 落点页的可见窗口：宽度从卡片长到整屏，圆角同步收到卡片圆角。 */
-private class FlipRevealShape(
-    private val progress: () -> Float,
-    private val cardWidth: Float,
-    private val cardHeight: Float,
-    private val screenWidth: Float,
-    private val screenHeight: Float,
-    private val cornerPx: Float,
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val p = progress()
-        // 落定后就是这一页本身，不再裁圆角（否则四角会露出被压在后面的解析页）
-        if (p >= 0.999f) return Outline.Rectangle(Rect(Offset.Zero, size))
-        val grown = flipGrow(p)
-        val width = cardWidth + (screenWidth - cardWidth) * grown
-        val height = cardHeight + (screenHeight - cardHeight) * grown
-        val scale = if (screenWidth > 0f) {
-            (width / screenWidth).coerceAtLeast(0.0001f)
-        } else {
-            1f
-        }
-        val w = width / scale
-        val h = height / scale
-        val r = (cornerPx / scale).coerceIn(0f, min(w, h) / 2f)
-        return Outline.Rounded(
-            RoundRect(
-                left = 0f,
-                top = 0f,
-                right = w,
-                bottom = h,
-                topLeftCornerRadius = CornerRadius(r, r),
-                topRightCornerRadius = CornerRadius(r, r),
-                bottomRightCornerRadius = CornerRadius(r, r),
-                bottomLeftCornerRadius = CornerRadius(r, r),
-            ),
-        )
-    }
-}
-
-/** 正面卡的圆角：外层 scaleX/scaleY 会把圆角一起拉长，这里按两个轴各自补偿。 */
-private class FlipCardShape(
-    private val progress: () -> Float,
-    private val cardWidth: Float,
-    private val cardHeight: Float,
-    private val screenWidth: Float,
-    private val screenHeight: Float,
-    private val cornerPx: Float,
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val p = progress()
-        val sx = (cardWidth + (screenWidth - cardWidth) * flipGrow(p)) / cardWidth.coerceAtLeast(1f)
-        val sy = (cardHeight + (screenHeight - cardHeight) * flipGrow(p)) / cardHeight.coerceAtLeast(1f)
-        return Outline.Rounded(
-            RoundRect(
-                Rect(Offset.Zero, size),
-                CornerRadius(
-                    (cornerPx / sx).coerceIn(0f, size.width / 2f),
-                    (cornerPx / sy).coerceIn(0f, size.height / 2f),
-                ),
-            ),
-        )
-    }
-}
-
-/**
- * 翻面层：把 [card] 那块卡片「拎起来」翻个面，长成整屏的下一页。
- *
- * 与课程表语言卡翻设置页同构：正面绕 Y 轴 0° → -180°，背面 -180° → -360°，90° 处换手；
- * 卡片宽高同时从卡片尺寸长到整屏，中心从卡片中心平移到屏幕中心，再叠一个
- * 「先摆出去、后收回来」的 U 型侧摆（dip）。底层解析页由 [MorphLayer] 自己缩到 0.9
- * 加模糊，这里只用一层黑幕把它按住。
- */
-@Composable
-private fun FlipLayer(
-    progress: () -> Float,
-    card: Rect,
-    screenW: Float,
-    screenH: Float,
-    dynamicBg: Boolean = false,
-    t1: () -> Float,
-    t2: () -> Float,
-    t3: () -> Float,
-    front: @Composable () -> Unit,
-    // 被下一页（材质面板）压下去的程度：整页糊掉 + 压暗，自己不动
-    recede: () -> Float = { 0f },
-    blurPx: Float = 0f,
-    back: @Composable (GlassBackdrop) -> Unit,
+private fun GuideWelcomeLayer(
+    entrance: () -> Float,
+    depthProgress: MutableFloatState,
+    blurSupported: Boolean,
+    hideCta: Boolean,
+    onCtaBoundsChanged: (Rect) -> Unit,
+    onContinue: () -> Unit,
 ) {
     val density = LocalDensity.current
-    val cornerPx = with(density) { FLIP_CARD_CORNER_DP.dp.toPx() }
-    val frame = remember { FlipFrame() }
-
-    val cardW = card.width.coerceAtLeast(1f)
-    val cardH = card.height.coerceAtLeast(1f)
-    val cardWDp = with(density) { cardW.toDp() }
-    val cardHDp = with(density) { cardH.toDp() }
-
-    val revealShape = remember(cardW, cardH, screenW, screenH, cornerPx) {
-        FlipRevealShape(progress, cardW, cardH, screenW, screenH, cornerPx)
-    }
-    val cardShape = remember(cardW, cardH, screenW, screenH, cornerPx) {
-        FlipCardShape(progress, cardW, cardH, screenW, screenH, cornerPx)
-    }
-
-    Box(Modifier.fillMaxSize()) {
-        // 压暗：把下面那页按进去。落定帧不画，避免露出黑色直角
-        Box(
-            Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val p = progress()
-                    // 翻面期按进度压暗；材质面板上浮时再压一层，把历史页推到后面
-                    val dim = maxOf(if (p < 1f) FLIP_DIM * p else 0f, 0.3f * recede())
-                    if (dim > 0.001f) drawRect(Color.Black.copy(alpha = dim))
-                },
-        )
-
-        // 背面：下一页整页原样画在这里，落定后它就是这一页本身
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val p = progress()
-                    frame.update(p, card.left, card.top, cardW, cardH, screenW, screenH)
-                    cameraDistance = screenW * FLIP_CAMERA_RATIO
-                    // 轴心跟着可见窗口走，翻转始终绕卡片自身中心
-                    transformOrigin = TransformOrigin(
-                        frame.visibleWidth / 2f / screenW,
-                        frame.visibleHeight / 2f / screenH,
-                    )
-                    scaleX = frame.scale
-                    scaleY = frame.scale
-                    translationX = frame.centerX - frame.visibleWidth / 2f
-                    translationY = frame.centerY - frame.visibleHeight / 2f
-                    // 左边往后压、右边翘起来 = 负向角；背面接着翻回来
-                    rotationY = -180f * (1f + p)
-                    alpha = if (p > 0.5f) 1f else 0f
-                    val r = blurPx * recede()
-                    renderEffect = if (r > 0.01f) {
-                        BlurEffect(null, r, r, TileMode.Clamp)
-                    } else {
-                        null
-                    }
-                }
-                .clip(revealShape)
-                .arcBend(
-                    shape = ArcBendShape.InwardOutward,
-                    amplitude = { 0.30f * sin(PI.toFloat() * progress()) },
-                    axis = ArcBendAxis.Horizontal,
-                    visible = { progress() > 0.5f },
-                ),
-        ) {
-            GuideEffectBackground(
-                dynamic = dynamicBg,
-                t1 = t1,
-                t2 = t2,
-                t3 = t3,
-            ) { bgBackdrop ->
-                back(bgBackdrop)
-            }
-        }
-
-        // 正面：被拎起来的那张卡。落定后 alpha = 0 退出命中测试
-        Box(
-            Modifier
-                .offset { IntOffset(card.left.roundToInt(), card.top.roundToInt()) }
-                .size(cardWDp, cardHDp)
-                .graphicsLayer {
-                    val p = progress()
-                    frame.update(p, card.left, card.top, cardW, cardH, screenW, screenH)
-                    cameraDistance = screenW * FLIP_CAMERA_RATIO
-                    transformOrigin = TransformOrigin(0.5f, 0.5f)
-                    rotationY = -180f * p
-                    // 与背面同一条尺寸曲线，p = 0.5 交接时两面尺寸一致
-                    scaleX = frame.width / cardW
-                    scaleY = frame.height / cardH
-                    translationX = frame.dip
-                    alpha = if (p <= 0.5f) 1f else 0f
-                }
-                .clip(cardShape)
-                .arcBend(
-                    shape = ArcBendShape.InwardOutward,
-                    amplitude = { 0.30f * sin(PI.toFloat() * progress()) },
-                    axis = ArcBendAxis.Horizontal,
-                    visible = { progress() <= 0.5f },
-                ),
-        ) {
-            front()
-        }
-    }
-}
-
-/** 四档材质的短名（设置页里那套是全称，这里一行要放下两个字加对勾）。 */
-private val materialOptions: List<Pair<GlassMaterialLevel, String>> = listOf(
-    GlassMaterialLevel.SOFT to "柔光",
-    GlassMaterialLevel.LIQUID to "液态",
-    GlassMaterialLevel.FROSTED to "磨砂",
-    GlassMaterialLevel.NONE to "无材质",
-)
-
-private fun materialPreviewRes(level: GlassMaterialLevel): Int = when (level) {
-    GlassMaterialLevel.SOFT -> R.drawable.guide_material_soft
-    GlassMaterialLevel.LIQUID -> R.drawable.guide_material_liquid
-    GlassMaterialLevel.FROSTED -> R.drawable.guide_material_frosted
-    GlassMaterialLevel.NONE -> R.drawable.guide_material_none
-}
-
-/**
- * 第 3 页：选材质。四张实拍竖排，每张底下写着它是哪一档，点哪张就换哪一档。
- *
- * 页内元素不做独立入场动画：整页翻面时内容跟着页面一起转，落定就是最终样子。
- */
-@Composable
-private fun MaterialPage(
-    selected: GlassMaterialLevel,
-    enabled: Boolean,
-    backdrop: GlassBackdrop,
-    onSelect: (GlassMaterialLevel) -> Unit,
-    onNext: () -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.weight(1f))
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                "选一套界面材质",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                color = GuideInk,
-            )
-            Text(
-                "按上去就是它的样子 · 之后随时能换",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = GuideInk.copy(alpha = 0.62f),
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-
-        Column(
-            Modifier
-                .padding(horizontal = 56.dp)
-                .padding(top = 22.dp)
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            materialOptions.forEach { (level, label) ->
-                MaterialCard(
-                    label = label,
-                    level = level,
-                    selected = selected,
-                    enabled = enabled,
-                    onSelect = onSelect,
-                )
-            }
-        }
-
-        Spacer(Modifier.weight(1f))
-
-        PageFooter(
-            lastPage = true,
-            enabled = enabled,
-            backdrop = backdrop,
-            onClick = onNext,
-        )
-    }
-}
-
-/**
- * 一张材质实拍 + 底下的小字名字。
- *
- * 截图已经裁到胶囊本身（696×140），再按 50% 圆角裁一次，四角那点残留背景直接被切掉，
- * 于是页面上只剩一条胶囊，没有矩形底框。
- *
- * 固定为页面内容，不单独做入场旋转——整页翻面时它跟着页面一起转过来。
- */
-@Composable
-private fun MaterialCard(
-    label: String,
-    level: GlassMaterialLevel,
-    selected: GlassMaterialLevel,
-    enabled: Boolean,
-    onSelect: (GlassMaterialLevel) -> Unit,
-) {
-    val isSelected = level == selected
-    // 50% 圆角 = 胶囊：和截图里底栏的轮廓完全重合，四角背景就没了
-    val shape = RoundedCornerShape(percent = 50)
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(MATERIAL_CARD_ASPECT)
-                .shadow(
-                    elevation = if (isSelected) 14.dp else 7.dp,
-                    shape = shape,
-                    ambientColor = AuroraPurple.copy(alpha = 0.55f),
-                    spotColor = AuroraPurple.copy(alpha = 0.55f),
-                )
-                .then(
-                    if (isSelected) {
-                        Modifier.border(1.5.dp, iosBlue().copy(alpha = 0.8f), shape)
-                    } else {
-                        Modifier
-                    },
-                )
-                .clip(shape)
-                .clickable(enabled = enabled) { onSelect(level) },
-        ) {
-            Image(
-                painter = painterResource(materialPreviewRes(level)),
-                contentDescription = null,
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(top = 7.dp),
-        ) {
-            Text(
-                label,
-                fontSize = 13.sp,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (isSelected) iosBlue() else GuideInk.copy(alpha = 0.6f),
-            )
-            if (isSelected) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    tint = iosBlue(),
-                    modifier = Modifier
-                        .padding(start = 4.dp)
-                        .size(13.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
- * 源按钮快照：页面就是从这个矩形长出去的，所以按钮直接跟着「页面左上边缘」走，
- * 与形变完全同步；倍率只按自身尺寸放大，不套整页的 scale。
- */
-@Composable
-private fun SourceButtonSnapshot(
-    card: Rect,
-    screenW: Float,
-    screenH: Float,
-    morphP: () -> Float,
-    morphTy: () -> Float,
-) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                val p = morphP()
-                if (p <= 0f || card.width <= 0f) {
-                    alpha = 0f
-                    return@graphicsLayer
-                }
-                val ty = morphTy()
-                val ratio = (card.width / screenW).coerceIn(0f, 0.9f)
-                val scale = (ratio + (1f - ratio) * p).coerceAtLeast(0.05f)
-                val targetCenterY = card.center.y + (screenH / 2f - card.center.y) * ty
-                val translateY = targetCenterY - screenH / 2f * (1f - scale) -
-                    (card.height + (screenH - card.height) * p) / 2f
-                // 页面顶边 / 横向中心（与页面层同一条变换曲线）
-                val pageTop = translateY + screenH * 0.5f * (1f - scale)
-                val pageCenterX = (card.center.x - screenW / 2f) * (1f - p) + screenW / 2f
-                translationX = pageCenterX - card.center.x
-                translationY = pageTop - card.top
-                transformOrigin = TransformOrigin(
-                    card.center.x / screenW,
-                    card.top / screenH,
-                )
-                val s = 1f + 0.45f * p
-                scaleX = s
-                scaleY = s
-                alpha = 1f - morphFade(p)
-            },
-    ) {
-        Box(
-            Modifier
-                .offset { IntOffset(card.left.roundToInt(), card.top.roundToInt()) }
-                .size(ButtonSize)
-                .shadow(
-                    elevation = 20.dp,
-                    shape = CircleShape,
-                    ambientColor = AuroraPurple.copy(alpha = 0.45f),
-                    spotColor = AuroraPurple.copy(alpha = 0.55f),
-                )
-                .background(Color.White.copy(alpha = 0.94f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                tint = iosBlue(),
-                modifier = Modifier.size(30.dp),
-            )
-        }
-    }
-}
-
-/**
- * 引导页流光背景：Android 13+ 直接启用内置 NexioUI（Apache-2.0）的 OS3 实时流光着色器
- * [BgEffectBackground]，并将背景录进 [GlassBackdrop] 供底部圆形玻璃按钮实时折射采样；
- * 低版本自动降级为弥散渐变 [drawAurora]。
- */
-@Composable
-private fun GuideEffectBackground(
-    dynamic: Boolean,
-    t1: () -> Float,
-    t2: () -> Float,
-    t3: () -> Float,
-    content: @Composable BoxScope.(GlassBackdrop) -> Unit,
-) {
-    val bgBackdrop = rememberLayerBackdrop()
-    val glassOn = glassRecordingActive()
-    val shaderOk = remember { isRuntimeShaderSupported() }
-    if (shaderOk) {
-        BgEffectBackground(
-            dynamicBackground = dynamic,
-            isFullSize = true,
-            isDark = false,
-            timeScale = 0.85f,
-            modifier = Modifier.fillMaxSize(),
-            bgModifier = if (glassOn) Modifier.layerBackdrop(bgBackdrop) else Modifier,
-        ) {
-            content(bgBackdrop)
-        }
-    } else {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (glassOn) Modifier.layerBackdrop(bgBackdrop) else Modifier)
-                .drawBehind { drawAurora(t1(), t2(), t3()) },
-        ) {
-            content(bgBackdrop)
-        }
-    }
-}
-
-/** 弥散渐变背景（低版本兜底）：四个色团各自游走。 */
-private fun DrawScope.drawAurora(t1: Float, t2: Float, t3: Float) {
-    drawRect(AuroraBase)
-    fun blob(cx: Float, cy: Float, radius: Float, color: Color) {
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(color, color.copy(alpha = 0f)),
-                center = Offset(cx, cy),
-                radius = radius,
-            ),
-            radius = radius,
-            center = Offset(cx, cy),
-        )
-    }
-    val w = size.width
-    val h = size.height
-    blob(
-        w * (0.5f + 0.16f * cos(t1)), h * (0.42f + 0.12f * sin(t1)),
-        w * 0.85f, AuroraPurple.copy(alpha = 0.72f),
-    )
-    blob(
-        w * (0.84f + 0.08f * cos(t2)), h * (0.18f + 0.1f * sin(t2)),
-        w * 0.62f, AuroraPink.copy(alpha = 0.85f),
-    )
-    blob(
-        w * (0.12f + 0.1f * cos(t3)), h * (0.8f + 0.08f * sin(t3)),
-        w * 0.68f, AuroraPink.copy(alpha = 0.5f),
-    )
-    blob(
-        w * (0.4f + 0.14f * sin(t2)), h * (0.92f + 0.05f * cos(t1)),
-        w * 0.55f, AuroraLavender.copy(alpha = 0.75f),
-    )
-}
-
-/** 第 0 页：大大的 4 + LinkGrab 标题。 */
-@Composable
-private fun WelcomePage(
-    bigScale: Float,
-    bigAlpha: Float,
-    footerProgress: Float,
-    arrowAlpha: Float,
-    backdrop: GlassBackdrop,
-    onButtonCoords: (LayoutCoordinates) -> Unit,
-    onNext: () -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            Modifier.weight(1f).align(Alignment.CenterHorizontally),
-            contentAlignment = Alignment.Center,
-        ) {
-            // 大数字和应用名合成一组居中，别让标题被挤到屏幕底部
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "4",
-                    fontSize = 210.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = GuideInk,
-                    style = TextStyle(
-                        shadow = Shadow(
-                            color = Color.White.copy(alpha = 0.85f),
-                            blurRadius = 30f,
-                        ),
-                    ),
-                    modifier = Modifier
-                        .graphicsLayer {
-                            scaleX = bigScale
-                            scaleY = bigScale
-                            alpha = bigAlpha
-                        },
-                )
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.graphicsLayer {
-                        alpha = footerProgress
-                        translationY = (1f - footerProgress) * 56f
-                    },
-                ) {
-                    Text(
-                        "LinkGrab",
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = GuideInk,
-                    )
-                    Text(
-                        "4.0 全新版本 · 更轻 更快 更强",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = GuideInk.copy(alpha = 0.62f),
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-            }
-        }
-
-        PageFooter(
-            lastPage = false,
-            entrance = footerProgress,
-            arrowAlpha = arrowAlpha,
-            enabled = footerProgress > 0.9f,
-            backdrop = backdrop,
-            onButtonCoords = onButtonCoords,
-            onClick = onNext,
-        )
-    }
-}
-
-/** 第 1 / 2 页：功能实拍图 + 说明文案。 */
-@Composable
-private fun FeaturePage(
-    imageRes: Int,
-    title: String,
-    subtitle: String,
-    enabled: Boolean,
-    backdrop: GlassBackdrop,
-    onNext: () -> Unit,
-    lastPage: Boolean = false,
-    // 解析页用：截图卡片在屏幕上的坐标，翻面的源矩形
-    onCardCoords: ((LayoutCoordinates) -> Unit)? = null,
-    // 解析页用：翻面开始后原卡片淡出，避免和飞出去的那张重影
-    cardAlpha: () -> Float = { 1f },
-) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            Modifier.weight(1f).fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 30.dp),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer { alpha = cardAlpha() }
-                        .onGloballyPositioned { onCardCoords?.invoke(it) },
-                ) {
-                    GuideImageCard(imageRes = imageRes, modifier = Modifier.fillMaxWidth())
-                }
-                Text(
-                    title,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = GuideInk,
-                    modifier = Modifier.padding(top = 30.dp),
-                )
-                Text(
-                    subtitle,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = GuideInk.copy(alpha = 0.62f),
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-        }
-
-        PageFooter(
-            lastPage = lastPage,
-            enabled = enabled,
-            backdrop = backdrop,
-            onClick = onNext,
-        )
-    }
-}
-
-/**
- * 白色 G2 连续圆角卡片 + 实拍图。翻面时同一份内容被「拎起来」当正面卡，所以单独抽出来复用。
- */
-@Composable
-private fun GuideImageCard(
-    imageRes: Int,
-    modifier: Modifier = Modifier,
-) {
-    val outerShape = remember { ContinuousRoundedRectangle(26.dp) }
-    val innerShape = remember { ContinuousRoundedRectangle(18.dp) }
-    Box(
-        modifier
-            .shadow(
-                elevation = 28.dp,
-                shape = outerShape,
-                ambientColor = AuroraPurple.copy(alpha = 0.35f),
-                spotColor = AuroraPurple.copy(alpha = 0.35f),
-            )
-            .clip(outerShape)
-            .background(Color.White.copy(alpha = 0.88f))
-            .padding(10.dp),
-    ) {
-        Image(
-            painter = painterResource(imageRes),
-            contentDescription = null,
-            contentScale = ContentScale.FillWidth,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(innerShape),
-        )
-    }
-}
-
-/**
- * 页脚：一颗真实柔光/液态玻璃圆形按钮（支持按压生长与拖动高光），末页换成对勾。
- */
-@Composable
-private fun PageFooter(
-    lastPage: Boolean,
-    backdrop: GlassBackdrop,
-    entrance: Float = 1f,
-    arrowAlpha: Float = 1f,
-    enabled: Boolean = true,
-    onButtonCoords: ((LayoutCoordinates) -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 62.dp, top = 26.dp)
-            .graphicsLayer {
-                alpha = entrance * arrowAlpha
-                translationY = (1f - entrance) * 30f
-            },
-    ) {
-        CircleGlassButton(
-            lastPage = lastPage,
-            backdrop = backdrop,
-            enabled = enabled,
-            onCoords = onButtonCoords,
-            onClick = onClick,
-        )
-    }
-}
-
-/** 圆形玻璃按钮：实时 SoftGlass 采样底层 OS3 流光 + InteractiveHighlight 跟手按压拉伸。 */
-@Composable
-private fun CircleGlassButton(
-    lastPage: Boolean,
-    backdrop: GlassBackdrop,
-    enabled: Boolean = true,
-    onCoords: ((LayoutCoordinates) -> Unit)? = null,
-    onClick: () -> Unit,
-) {
+    val maxBgBlurPx = remember(density) { with(density) { BG_DEPTH_BLUR_DP.dp.toPx() } }
+    val logoMaxBlurPx = remember(density) { with(density) { 10.dp.toPx() } }
     val scope = rememberCoroutineScope()
-    val highlight = remember(scope) {
+
+    val infinite = rememberInfiniteTransition(label = "guideAtmosphere")
+    val drift by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(11_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "orbDrift",
+    )
+
+    val ctaHighlight = remember(scope) {
         InteractiveHighlight(
             animationScope = scope,
             isDark = { false },
         )
     }
-    val interaction = remember { MutableInteractionSource() }
-    val shapeBlock: () -> Shape = remember { { ContinuousCapsule } }
-    val glassStyle = rememberGlassStyle(fill = CustomizeFill(Color.White), tone = TokenTone)
-    val blurPx = rememberGlassBlurPx(GlassSize.Chrome)
 
     Box(
-        Modifier
-            .onGloballyPositioned { onCoords?.invoke(it) }
-            .size(ButtonSize)
+        modifier = Modifier
+            .fillMaxSize()
             .graphicsLayer {
-                clip = false
-                val drag = computeDragTransform(
-                    width = size.width,
-                    height = size.height,
-                    fraction = 0f,
-                    pressProgress = highlight.pressProgress,
-                    offset = highlight.offset,
-                    density = this,
-                    stretchRatio = GlassDragStretchRatio,
-                    translationDamping = GlassDragTranslationDamping,
-                    pressScaleDp = 3f,
-                )
-                scaleX = drag.scaleX
-                scaleY = drag.scaleY
-                translationX = drag.translationX
-                translationY = drag.translationY
-            }
-            .shadow(
-                elevation = 20.dp,
-                shape = ContinuousCapsule,
-                ambientColor = AuroraPurple.copy(alpha = 0.40f),
-                spotColor = AuroraPurple.copy(alpha = 0.48f),
-            )
-            .softGlass(
-                backdrop = backdrop,
-                shape = shapeBlock,
-                style = glassStyle,
-                fallback = Color.White.copy(alpha = 0.92f),
-                blur = blurPx,
-                surface = { drawRect(Color.White.copy(alpha = 0.42f)) },
-            )
-            .border(0.8.dp, Color.White.copy(alpha = 0.78f), ContinuousCapsule)
-            .then(if (enabled) highlight.gestureModifier else Modifier)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
+                val d = depthProgress.floatValue.coerceIn(0f, 1f)
+                val s = 1f - BG_DEPTH_SHRINK * d
+                scaleX = s
+                scaleY = s
+                val blur = maxBgBlurPx * d
+                renderEffect = if (blurSupported && d > 0.005f && d < 0.998f && blur > 0.3f) {
+                    BlurEffect(null, blur, blur, TileMode.Clamp)
+                } else {
+                    null
+                }
+            },
     ) {
-        Box(
-            Modifier
-                .matchParentSize()
-                .then(highlight.modifier)
-                .clip(ContinuousCapsule),
+        // 呼吸式光斑 + 开场圆形揭示光环
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val t = entrance()
+            val w = size.width
+            val h = size.height
+
+            // 底层天青渐变
+            drawRect(Brush.verticalGradient(listOf(GuideSkyTop, GuideSkyMid, GuideSkyBottom)))
+
+            // 3 团柔和呼吸光斑（低饱和、轻盈漂移，不刺眼）
+            val dx1 = cos(drift) * w * 0.08f
+            val dy1 = sin(drift) * h * 0.04f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(GuideOrbBlue.copy(alpha = 0.42f), Color.Transparent),
+                    center = Offset(w * 0.22f + dx1, h * 0.24f + dy1),
+                    radius = w * 0.72f,
+                ),
+                center = Offset(w * 0.22f + dx1, h * 0.24f + dy1),
+                radius = w * 0.72f,
+            )
+
+            val dx2 = sin(drift * 0.8f) * w * 0.09f
+            val dy2 = cos(drift * 0.8f) * h * 0.05f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(GuideOrbIndigo.copy(alpha = 0.34f), Color.Transparent),
+                    center = Offset(w * 0.84f + dx2, h * 0.36f + dy2),
+                    radius = w * 0.68f,
+                ),
+                center = Offset(w * 0.84f + dx2, h * 0.36f + dy2),
+                radius = w * 0.68f,
+            )
+
+            val dx3 = cos(drift * 0.6f + 1.2f) * w * 0.06f
+            val dy3 = sin(drift * 0.6f + 1.2f) * h * 0.03f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(GuideOrbLilac.copy(alpha = 0.36f), Color.Transparent),
+                    center = Offset(w * 0.46f + dx3, h * 0.72f + dy3),
+                    radius = w * 0.76f,
+                ),
+                center = Offset(w * 0.46f + dx3, h * 0.72f + dy3),
+                radius = w * 0.76f,
+            )
+
+            // 开场圆形揭示柔光 + 扩散白光环（0.0 -> 0.82 区间）
+            val center = Offset(w * 0.5f, h * 0.40f)
+            val rippleT = smoothProgress(t, 0.0f, 0.62f)
+            val rippleAlpha = (1f - rippleT) * 0.42f
+            if (rippleAlpha > 0.005f) {
+                val maxR = w * 0.95f
+                val r = lerp(w * 0.08f, maxR, easeOutQuad(rippleT))
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White.copy(alpha = rippleAlpha), Color.Transparent),
+                        center = center,
+                        radius = r,
+                    ),
+                    center = center,
+                    radius = r,
+                )
+            }
+
+            val waveT = smoothProgress(t, 0.12f, 0.85f)
+            val waveAlpha = (1f - waveT) * 0.58f
+            if (waveAlpha > 0.005f) {
+                val ringR = lerp(w * 0.14f, w * 0.88f, easeOutQuart(waveT))
+                drawCircle(
+                    color = Color.White.copy(alpha = waveAlpha),
+                    radius = ringR,
+                    center = center,
+                    style = Stroke(width = lerp(4.dp.toPx(), 1.dp.toPx(), waveT)),
+                )
+            }
+        }
+
+        // 中央主视觉：大数字「4」+ 品牌名 + 简洁标语 + 平台小胶囊（去模糊 + 微放大 + 轻上移）
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = (-56).dp)
+                .padding(horizontal = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val logoT = easeOutQuart(smoothProgress(entrance(), 0.08f, 0.68f))
+            Text(
+                text = "4",
+                style = TextStyle(
+                    fontSize = 152.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-4).sp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0xFF172B5E), GuideAccent, Color(0xFF568CFF)),
+                    ),
+                ),
+                modifier = Modifier.graphicsLayer {
+                    alpha = logoT
+                    val s = lerp(0.84f, 1f, logoT)
+                    scaleX = s
+                    scaleY = s
+                    translationY = (1f - logoT) * 26.dp.toPx()
+                    val blur = logoMaxBlurPx * (1f - logoT)
+                    renderEffect = if (blurSupported && blur > 0.35f) {
+                        BlurEffect(null, blur, blur, TileMode.Decal)
+                    } else {
+                        null
+                    }
+                },
+            )
+
+            Spacer(Modifier.height(4.dp))
+
+            val titleT = easeOutQuart(smoothProgress(entrance(), 0.24f, 0.78f))
+            Text(
+                text = "LinkGrab",
+                fontSize = 36.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.8).sp,
+                color = GuideInk,
+                modifier = Modifier.graphicsLayer {
+                    alpha = titleT
+                    translationY = (1f - titleT) * 18.dp.toPx()
+                },
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            val subT = easeOutQuart(smoothProgress(entrance(), 0.36f, 0.88f))
+            Text(
+                text = "更轻 · 更快 · 更懂你的媒体保存",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = GuideMuted,
+                modifier = Modifier.graphicsLayer {
+                    alpha = subT
+                    translationY = (1f - subT) * 14.dp.toPx()
+                },
+            )
+        }
+
+        // 底部玻璃圆形前进按钮（与展开浮层同源坐标）
+        val ctaT = easeOutQuart(smoothProgress(entrance(), 0.42f, 0.96f))
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        val pressScale by animateFloatAsState(
+            targetValue = if (pressed) 0.93f else 1f,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f),
+            label = "welcomeCtaScale",
         )
-        Icon(
-            imageVector = if (lastPage) Icons.Default.Check else Icons.AutoMirrored.Filled.ArrowForward,
-            contentDescription = if (lastPage) "完成" else "下一步",
-            tint = iosBlue(),
-            modifier = Modifier.size(30.dp),
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 52.dp)
+                .size(WelcomeButtonSize)
+                .onGloballyPositioned { onCtaBoundsChanged(it.boundsInWindow()) }
+                .graphicsLayer {
+                    alpha = if (hideCta) 0f else ctaT
+                    val s = lerp(0.78f, 1f, ctaT) * pressScale
+                    scaleX = s
+                    scaleY = s
+                    translationY = (1f - ctaT) * 20.dp.toPx()
+                }
+                .shadow(
+                    elevation = 18.dp,
+                    shape = CircleShape,
+                    clip = false,
+                    ambientColor = GuideAccent.copy(alpha = 0.16f),
+                    spotColor = GuideAccent.copy(alpha = 0.22f),
+                )
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.95f),
+                            Color(0xFFF3F7FF).copy(alpha = 0.88f),
+                        ),
+                    ),
+                )
+                .border(1.dp, Color.White, CircleShape)
+                .then(ctaHighlight.gestureModifier)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onContinue,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .then(ctaHighlight.modifier),
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = "开始了解",
+                tint = GuideAccent,
+                modifier = Modifier.size(30.dp),
+            )
+        }
+
+        // 向导层展开时叠一层轻柔暗幕，增强空间前后层次
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val d = depthProgress.floatValue.coerceIn(0f, 1f)
+                    if (d > 0.004f) {
+                        drawRect(Color.Black.copy(alpha = BG_DEPTH_DIM * d))
+                    }
+                },
         )
     }
+}
+
+/**
+ * 向导浮层：从底部圆形玻璃按钮两段式一镜到底展开成全屏瓷白页面。
+ * 背景色主动收束到柔和浅灰蓝，突出前景的功能预览卡与四档材质选择卡。
+ */
+@Composable
+private fun GuideSetupMorphSheet(
+    progress: Float,
+    sourceBounds: Rect,
+    overlayOrigin: Offset,
+    screenW: Float,
+    screenH: Float,
+    endCornerPx: Float,
+    blurSupported: Boolean,
+    closing: Boolean,
+    step: Int,
+    materialChoice: GlassMaterialLevel,
+    onSelectMaterial: (GlassMaterialLevel) -> Unit,
+    onBack: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val hasSource = sourceBounds.width > 1f && sourceBounds.height > 1f
+    val btnSize = if (hasSource) min(sourceBounds.width, sourceBounds.height) else with(density) { WelcomeButtonSize.toPx() }
+    val btnCx = if (hasSource) sourceBounds.center.x - overlayOrigin.x else screenW / 2f
+    val btnCy = if (hasSource) sourceBounds.center.y - overlayOrigin.y else screenH * 0.85f
+
+    // 两段式形状：0 -> 0.34 保持纯圆从底部按钮向上浮起，0.34 -> 1.0 平滑展开为连续圆角全屏
+    val circleSplit = 0.34f
+    val midDiameter = screenW * 0.54f
+    val curW: Float
+    val curH: Float
+    val curRadius: Float
+    if (progress <= circleSplit) {
+        val k = (progress / circleSplit).coerceIn(0f, 1f)
+        val d = lerp(btnSize, midDiameter, k)
+        curW = d
+        curH = d
+        curRadius = d / 2f
+    } else {
+        val k = ((progress - circleSplit) / (1f - circleSplit)).coerceIn(0f, 1f)
+        curW = lerp(midDiameter, screenW, k)
+        curH = lerp(midDiameter, screenH, k)
+        val r = lerp(midDiameter / 2f, endCornerPx, k)
+        curRadius = if (progress >= 0.999f) 0f else r.coerceAtMost(min(curW, curH) / 2f)
+    }
+
+    val centerT = 1f - (1f - progress) * (1f - progress)
+    val curCx = lerp(btnCx, screenW / 2f, centerT)
+    val curCy = lerp(btnCy, screenH / 2f, centerT)
+    val curLeft = curCx - curW / 2f
+    val curTop = curCy - curH / 2f
+    val settled = progress >= 0.999f
+
+    val bgColor = lerpColor(Color.White, GuideSheetTop, (progress / 0.45f).coerceIn(0f, 1f))
+    val containerRadiusDp = with(density) { curRadius.toDp() }
+    val containerShape = when {
+        settled -> null
+        progress <= circleSplit -> CircleShape
+        else -> ContinuousRoundedRectangle(containerRadiusDp)
+    }
+    val shadowShape = when {
+        settled -> null
+        progress <= circleSplit -> CircleShape
+        else -> RoundedCornerShape(containerRadiusDp)
+    }
+
+    val arrowAlpha = (1f - (progress / 0.24f).coerceIn(0f, 1f))
+    val contentAlpha = if (closing) {
+        ((progress - 0.24f) / 0.26f).coerceIn(0f, 1f)
+    } else {
+        ((progress - 0.26f) / 0.30f).coerceIn(0f, 1f)
+    }
+    val contentScale = (curW / screenW).coerceIn(0.72f, 1f)
+    val contentBlurPx = with(density) {
+        (7.dp.toPx() * (1f - ((progress - 0.26f) / 0.42f).coerceIn(0f, 1f))).coerceAtLeast(0f)
+    }
+
+    // 阴影独立使用原生形状，避免 HWUI 将 Generic 路径阴影绘制成八边形
+    if (!settled && shadowShape != null) {
+        val rimAlpha = (1f - progress * 1.2f).coerceIn(0f, 1f)
+        if (rimAlpha > 0.01f) {
+            Box(
+                Modifier
+                    .offset { IntOffset(curLeft.roundToInt(), curTop.roundToInt()) }
+                    .size(with(density) { curW.toDp() }, with(density) { curH.toDp() })
+                    .shadow(
+                        elevation = (18f * rimAlpha).dp,
+                        shape = shadowShape,
+                        clip = false,
+                        ambientColor = Color.Black.copy(alpha = 0.12f * rimAlpha),
+                        spotColor = Color.Black.copy(alpha = 0.16f * rimAlpha),
+                    ),
+            )
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (settled) {
+                    Modifier.background(Brush.verticalGradient(listOf(GuideSheetTop, GuideSheetBottom)))
+                } else {
+                    Modifier.drawWithContent {
+                        val outline = containerShape!!.createOutline(
+                            Size(curW, curH),
+                            LayoutDirection.Ltr,
+                            this,
+                        )
+                        val clipP = Path().apply {
+                            addOutline(outline)
+                            translate(Offset(curLeft, curTop))
+                        }
+                        clipPath(clipP) {
+                            drawRect(
+                                color = bgColor,
+                                topLeft = Offset(curLeft, curTop),
+                                size = Size(curW, curH),
+                            )
+                            this@drawWithContent.drawContent()
+                        }
+                    }
+                },
+            ),
+    ) {
+        // 安静瓷白背景上的微弱顶部天光（不抢卡片焦点）
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (!settled) {
+                        alpha = contentAlpha
+                        scaleX = contentScale
+                        scaleY = contentScale
+                        translationX = curCx - screenW / 2f
+                        translationY = curCy - screenH / 2f
+                        transformOrigin = TransformOrigin.Center
+                        renderEffect = if (blurSupported && contentBlurPx > 0.35f) {
+                            BlurEffect(null, contentBlurPx, contentBlurPx, TileMode.Decal)
+                        } else {
+                            null
+                        }
+                    }
+                },
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(Brush.verticalGradient(listOf(GuideSheetTop, GuideSheetBottom)))
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(GuideOrbBlue.copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.06f),
+                        radius = size.width * 0.90f,
+                    ),
+                    center = Offset(size.width * 0.5f, size.height * 0.06f),
+                    radius = size.width * 0.90f,
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+            ) {
+                // 顶栏：仅保留与 App 完全一致的返回圆钮（锁浅色主题），去掉顶部步骤点
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CompositionLocalProvider(
+                        LocalColorMode provides 1,
+                        LocalTopBarMaterialAlpha provides 1f,
+                    ) {
+                        IOS26BackButton(onClick = onBack)
+                    }
+                }
+
+                // 中央步骤内容区：参考课程表的「纵深模糊 + 缩放 + 淡入淡出」一镜到底切换
+                GuideDepthStepHost(
+                    step = step,
+                    blurSupported = blurSupported,
+                    materialChoice = materialChoice,
+                    onSelectMaterial = onSelectMaterial,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
+
+                // 底部全宽胶囊主按钮
+                val btnInteraction = remember { MutableInteractionSource() }
+                val btnPressed by btnInteraction.collectIsPressedAsState()
+                val btnScale by animateFloatAsState(
+                    targetValue = if (btnPressed) 0.97f else 1f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 520f),
+                    label = "guidePrimaryBtnScale",
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .padding(top = 8.dp, bottom = 24.dp)
+                        .height(54.dp)
+                        .graphicsLayer {
+                            scaleX = btnScale
+                            scaleY = btnScale
+                        }
+                        .shadow(
+                            elevation = 10.dp,
+                            shape = RoundedCornerShape(27.dp),
+                            clip = false,
+                            ambientColor = GuideAccent.copy(alpha = 0.24f),
+                            spotColor = GuideAccent.copy(alpha = 0.30f),
+                        )
+                        .clip(ContinuousCapsule())
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(GuideAccent, Color(0xFF3982FF)),
+                            ),
+                        )
+                        .clickable(
+                            interactionSource = btnInteraction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onNext,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (step < SETUP_STEP_COUNT - 1) "下一步" else "开始使用",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.3.sp,
+                    )
+                }
+            }
+        }
+    }
+
+    // 源按钮箭头图标在展开前 24% 平滑淡出并轻微放大，与底栏按钮无缝衔接
+    if (!settled && arrowAlpha > 0.01f) {
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (curCx - btnSize / 2f).roundToInt(),
+                        (curCy - btnSize / 2f).roundToInt(),
+                    )
+                }
+                .size(with(density) { btnSize.toDp() }),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = GuideAccent,
+                modifier = Modifier
+                    .size(30.dp)
+                    .graphicsLayer {
+                        alpha = arrowAlpha
+                        val s = lerp(1f, 1.32f, 1f - arrowAlpha)
+                        scaleX = s
+                        scaleY = s
+                    },
+            )
+        }
+    }
+}
+
+/**
+ * 步骤切换宿主：
+ * - **第 2 页（解析）⇄ 第 3 页（历史）**：两页共用同一张居中白卡，走「抬起 + 3D 翻面 + 扫光 + 高度平滑过渡」
+ *   （90° 侧身瞬间无缝换面，无双影叠图），下方标签与标题同步做错峰景深上浮；
+ * - **第 3 页（历史）⇄ 第 4 页（材质）**：历史大卡向景深柔焦收束，四张材质卡从中心带轻微俯仰展开落位；
+ * - 返回时全部对称倒放。
+ */
+@Composable
+private fun GuideDepthStepHost(
+    step: Int,
+    blurSupported: Boolean,
+    materialChoice: GlassMaterialLevel,
+    onSelectMaterial: (GlassMaterialLevel) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val maxBlurPx = remember(density) { with(density) { STEP_MORPH_MAX_BLUR_DP.dp.toPx() } }
+
+    var shownStep by remember { mutableIntStateOf(step) }
+    var fromStep by remember { mutableIntStateOf(-1) }
+    var forward by remember { mutableStateOf(true) }
+    val transition = remember { Animatable(1f) }
+
+    val isCardFlipTransition = fromStep >= 0 &&
+        ((fromStep == 0 && shownStep == 1) || (fromStep == 1 && shownStep == 0))
+
+    LaunchedEffect(step) {
+        if (step == shownStep) return@LaunchedEffect
+        forward = step > shownStep
+        fromStep = shownStep
+        shownStep = step
+        val duration = if ((fromStep == 0 && shownStep == 1) || (fromStep == 1 && shownStep == 0)) {
+            CARD_FLIP_MILLIS
+        } else {
+            STEP_MORPH_MILLIS
+        }
+        val easing = if ((fromStep == 0 && shownStep == 1) || (fromStep == 1 && shownStep == 0)) {
+            CardFlipEasing
+        } else {
+            StepMorphEasing
+        }
+        transition.snapTo(0f)
+        transition.animateTo(1f, tween(duration, easing = easing))
+        fromStep = -1
+    }
+
+    Box(modifier = modifier) {
+        if (isCardFlipTransition) {
+            GuideFlipFeatureTransition(
+                fromStep = fromStep,
+                toStep = shownStep,
+                forward = forward,
+                progress = { transition.value.coerceIn(0f, 1f) },
+                blurSupported = blurSupported,
+                maxBlurPx = maxBlurPx,
+            )
+            return@Box
+        }
+
+        if (fromStep >= 0) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = transition.value.coerceIn(0f, 1f)
+                        val targetScale = if (forward) 0.88f else 1.06f
+                        val s = lerp(1f, targetScale, p)
+                        scaleX = s
+                        scaleY = s
+                        alpha = (1f - p * 1.25f).coerceIn(0f, 1f)
+                        translationY = if (forward) -p * 22.dp.toPx() else p * 18.dp.toPx()
+                        val blur = maxBlurPx * p
+                        renderEffect = if (blurSupported && blur > 0.35f) {
+                            BlurEffect(null, blur, blur, TileMode.Decal)
+                        } else {
+                            null
+                        }
+                    },
+            ) {
+                GuideStepBody(
+                    step = fromStep,
+                    materialChoice = materialChoice,
+                    onSelectMaterial = {},
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = transition.value.coerceIn(0f, 1f)
+                    val startScale = if (forward) 1.05f else 0.88f
+                    val s = if (fromStep >= 0) lerp(startScale, 1f, p) else 1f
+                    scaleX = s
+                    scaleY = s
+                    alpha = if (fromStep >= 0) (p * 1.2f).coerceIn(0f, 1f) else 1f
+                    translationY = if (fromStep >= 0) (1f - p) * (if (forward) 20.dp.toPx() else -16.dp.toPx()) else 0f
+                    val blur = if (fromStep >= 0) maxBlurPx * (1f - p) else 0f
+                    renderEffect = if (blurSupported && blur > 0.35f) {
+                        BlurEffect(null, blur, blur, TileMode.Decal)
+                    } else {
+                        null
+                    }
+                },
+        ) {
+            GuideStepBody(
+                step = shownStep,
+                materialChoice = materialChoice,
+                onSelectMaterial = onSelectMaterial,
+            )
+        }
+    }
+}
+
+private data class FeatureStepMeta(
+    val imageRes: Int,
+    val aspect: Float,
+    val badgeLeft: String,
+    val badgeRight: String,
+    val title: String,
+    val subtitle: String,
+)
+
+private fun featureMetaFor(step: Int): FeatureStepMeta = if (step == 0) {
+    FeatureStepMeta(
+        imageRes = R.drawable.guide_parse,
+        aspect = 1.28f,
+        badgeLeft = "无水印原画",
+        badgeRight = "实况照片直存",
+        title = "粘贴链接，即刻解析",
+        subtitle = "自动识别抖音、小红书、B站与微博\n一键保存高清视频与图集到相册",
+    )
+} else {
+    FeatureStepMeta(
+        imageRes = R.drawable.guide_history,
+        aspect = 1.62f,
+        badgeLeft = "按平台筛选",
+        badgeRight = "收藏与重下",
+        title = "随时回看历史记录",
+        subtitle = "解析结果自动归档整理\n想找的链接随时回来再次下载",
+    )
+}
+
+/** 第 2 页 ⇄ 第 3 页专属：共享白卡 3D 弧形抬起翻面 + 玻璃高光扫掠 + 文案错峰景深交接。 */
+@Composable
+private fun GuideFlipFeatureTransition(
+    fromStep: Int,
+    toStep: Int,
+    forward: Boolean,
+    progress: () -> Float,
+    blurSupported: Boolean,
+    maxBlurPx: Float,
+) {
+    val fromMeta = featureMetaFor(fromStep)
+    val toMeta = featureMetaFor(toStep)
+    val density = LocalDensity.current
+
+    val p = progress()
+    val showTarget = p >= 0.5f
+    val arcLift = sin(p * PI.toFloat()) // 0 -> 1 -> 0
+    val dir = if (forward) 1f else -1f
+
+    // 卡片 0..90° 转出、90..180° 转入；配合轻微抬起放大与弧线侧摆，像手把卡片翻过面来
+    val rotY = if (!showTarget) {
+        dir * lerp(0f, -90f, p * 2f)
+    } else {
+        dir * lerp(90f, 0f, (p - 0.5f) * 2f)
+    }
+    val liftScale = 1f + 0.085f * arcLift
+    val sideShiftPx = with(density) { (18.dp.toPx() * arcLift * -dir) }
+    val riseShiftPx = with(density) { (-16.dp.toPx() * arcLift) }
+    val curAspect = lerp(fromMeta.aspect, toMeta.aspect, p)
+    val activeMeta = if (showTarget) toMeta else fromMeta
+
+    // 扫光：随翻面在中段快速掠过卡片表面
+    val sheenPos = lerp(-0.3f, 1.3f, p)
+    val sheenAlpha = 0.28f * arcLift
+
+    // 文案前半段模糊沉下退场，后半段清晰上浮落位
+    val textOutT = smoothProgress(p, 0.0f, 0.42f)
+    val textInT = easeOutQuart(smoothProgress(p, 0.44f, 1.0f))
+    val textMeta = if (p < 0.44f) fromMeta else toMeta
+    val textAlpha = if (p < 0.44f) 1f - textOutT else textInT
+    val textOffsetY = if (p < 0.44f) {
+        with(density) { 12.dp.toPx() * textOutT }
+    } else {
+        with(density) { 20.dp.toPx() * (1f - textInT) }
+    }
+    val textBlur = if (p < 0.44f) maxBlurPx * 0.6f * textOutT else maxBlurPx * 0.6f * (1f - textInT)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        // 共享 3D 翻面预览卡
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(curAspect)
+                .graphicsLayer {
+                    cameraDistance = 12f * density.density
+                    rotationY = rotY
+                    rotationZ = -2.2f * arcLift * dir
+                    scaleX = liftScale
+                    scaleY = liftScale
+                    translationX = sideShiftPx
+                    translationY = riseShiftPx
+                }
+                .shadow(
+                    elevation = (14f + 22f * arcLift).dp,
+                    shape = RoundedCornerShape(28.dp),
+                    clip = false,
+                    ambientColor = Color(0xFF28427A).copy(alpha = 0.10f + 0.08f * arcLift),
+                    spotColor = Color(0xFF28427A).copy(alpha = 0.14f + 0.12f * arcLift),
+                )
+                .clip(ContinuousRoundedRectangle(28.dp))
+                .background(Color.White)
+                .border(0.75.dp, Color.White, ContinuousRoundedRectangle(28.dp))
+                .padding(10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(activeMeta.imageRes),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(ContinuousRoundedRectangle(20.dp)),
+            )
+
+            // 动态斜向高光扫掠
+            if (sheenAlpha > 0.01f) {
+                Canvas(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(ContinuousRoundedRectangle(20.dp)),
+                ) {
+                    val x = sheenPos * size.width
+                    val band = size.width * 0.42f
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = sheenAlpha),
+                                Color.Transparent,
+                            ),
+                            start = Offset(x - band, 0f),
+                            end = Offset(x + band, size.height),
+                        ),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(28.dp))
+
+        // 错峰交接的标签 + 标题 + 副标题
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.graphicsLayer {
+                alpha = textAlpha
+                translationY = textOffsetY
+                val s = if (p < 0.44f) lerp(1f, 0.96f, textOutT) else lerp(0.96f, 1f, textInT)
+                scaleX = s
+                scaleY = s
+                renderEffect = if (blurSupported && textBlur > 0.35f) {
+                    BlurEffect(null, textBlur, textBlur, TileMode.Decal)
+                } else {
+                    null
+                }
+            },
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GuideChip(textMeta.badgeLeft)
+                GuideChip(textMeta.badgeRight)
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = textMeta.title,
+                fontSize = 27.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
+                color = GuideInk,
+                textAlign = TextAlign.Center,
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            Text(
+                text = textMeta.subtitle,
+                fontSize = 15.sp,
+                lineHeight = 22.sp,
+                color = GuideMuted,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuideStepBody(
+    step: Int,
+    materialChoice: GlassMaterialLevel,
+    onSelectMaterial: (GlassMaterialLevel) -> Unit,
+) {
+    when (step) {
+        0 -> GuideFeatureStep(
+            imageRes = R.drawable.guide_parse,
+            badgeLeft = "无水印原画",
+            badgeRight = "实况照片直存",
+            title = "粘贴链接，即刻解析",
+            subtitle = "自动识别抖音、小红书、B站与微博\n一键保存高清视频与图集到相册",
+        )
+
+        1 -> GuideFeatureStep(
+            imageRes = R.drawable.guide_history,
+            badgeLeft = "按平台筛选",
+            badgeRight = "收藏与重下",
+            title = "随时回看历史记录",
+            subtitle = "解析结果自动归档整理\n想找的链接随时回来再次下载",
+        )
+
+        else -> GuideMaterialStep(
+            selected = materialChoice,
+            onSelect = onSelectMaterial,
+        )
+    }
+}
+
+/** 步骤 1 / 2：纯净 G2 白卡片承载实机预览图 + 双特性标签 + 清晰标题说明。 */
+@Composable
+private fun GuideFeatureStep(
+    imageRes: Int,
+    badgeLeft: String,
+    badgeRight: String,
+    title: String,
+    subtitle: String,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(if (imageRes == R.drawable.guide_parse) 1.28f else 1.62f)
+                .shadow(
+                    elevation = 14.dp,
+                    shape = RoundedCornerShape(28.dp),
+                    clip = false,
+                    ambientColor = Color(0xFF28427A).copy(alpha = 0.08f),
+                    spotColor = Color(0xFF28427A).copy(alpha = 0.12f),
+                )
+                .clip(ContinuousRoundedRectangle(28.dp))
+                .background(Color.White)
+                .border(0.75.dp, Color.White, ContinuousRoundedRectangle(28.dp))
+                .padding(10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(imageRes),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(ContinuousRoundedRectangle(20.dp)),
+            )
+        }
+
+        Spacer(Modifier.height(28.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GuideChip(badgeLeft)
+            GuideChip(badgeRight)
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        Text(
+            text = title,
+            fontSize = 27.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.5).sp,
+            color = GuideInk,
+            textAlign = TextAlign.Center,
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        Text(
+            text = subtitle,
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
+            color = GuideMuted,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun GuideChip(label: String) {
+    Box(
+        modifier = Modifier
+            .background(GuideAccentSoft, ContinuousCapsule())
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = GuideAccent,
+        )
+    }
+}
+
+private data class GuideMaterialOption(
+    val level: GlassMaterialLevel,
+    val title: String,
+    val desc: String,
+    val previewRes: Int,
+)
+
+private val MaterialOptions = listOf(
+    GuideMaterialOption(
+        level = GlassMaterialLevel.SOFT,
+        title = "柔光",
+        desc = "柔和折射 · 通透自然",
+        previewRes = R.drawable.guide_material_soft,
+    ),
+    GuideMaterialOption(
+        level = GlassMaterialLevel.LIQUID,
+        title = "液态",
+        desc = "高光边缘 · 灵动晶莹",
+        previewRes = R.drawable.guide_material_liquid,
+    ),
+    GuideMaterialOption(
+        level = GlassMaterialLevel.FROSTED,
+        title = "磨砂",
+        desc = "细腻雾面 · 安静沉稳",
+        previewRes = R.drawable.guide_material_frosted,
+    ),
+    GuideMaterialOption(
+        level = GlassMaterialLevel.NONE,
+        title = "无材质",
+        desc = "纯净实色 · 省电轻快",
+        previewRes = R.drawable.guide_material_none,
+    ),
+)
+
+/** 步骤 3：四档界面材质选择（统一 G2 卡片容器 + 实时生效 + 清晰选中勾）。 */
+@Composable
+private fun GuideMaterialStep(
+    selected: GlassMaterialLevel,
+    onSelect: (GlassMaterialLevel) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "选一套界面材质",
+            fontSize = 25.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.5).sp,
+            color = GuideInk,
+            textAlign = TextAlign.Center,
+        )
+
+        Spacer(Modifier.height(4.dp))
+
+        Text(
+            text = "点一下实时生效，之后在设置里随时可换",
+            fontSize = 13.5.sp,
+            color = GuideMuted,
+            textAlign = TextAlign.Center,
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MaterialOptions.forEachIndexed { idx, option ->
+                val isSelected = option.level == selected
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val scale by animateFloatAsState(
+                    targetValue = if (pressed) 0.982f else 1f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 480f),
+                    label = "materialCardScale",
+                )
+                // 进入材质页时四张卡片带轻微俯仰从中心依次展开落位
+                val enterAnim = remember { Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    enterAnim.animateTo(
+                        1f,
+                        tween(440, delayMillis = idx * 55, easing = StepMorphEasing),
+                    )
+                }
+                val shape = ContinuousRoundedRectangle(20.dp)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val ep = enterAnim.value
+                            cameraDistance = 12f * this.density
+                            scaleX = scale * lerp(0.90f, 1f, ep)
+                            scaleY = scale * lerp(0.90f, 1f, ep)
+                            rotationX = (1f - ep) * 10f
+                            alpha = ep
+                            translationY = (1f - ep) * 26.dp.toPx()
+                        }
+                        .shadow(
+                            elevation = if (isSelected) 10.dp else 3.dp,
+                            shape = RoundedCornerShape(20.dp),
+                            clip = false,
+                            ambientColor = if (isSelected) GuideAccent.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.04f),
+                            spotColor = if (isSelected) GuideAccent.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.06f),
+                        )
+                        .clip(shape)
+                        .background(Color.White)
+                        .border(
+                            width = if (isSelected) 1.8.dp else 0.75.dp,
+                            color = if (isSelected) GuideAccent else GuideHairline,
+                            shape = shape,
+                        )
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(option.level) },
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Image(
+                        painter = painterResource(option.previewRes),
+                        contentDescription = option.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(MATERIAL_CARD_ASPECT * 1.04f)
+                            .clip(ContinuousRoundedRectangle(12.dp)),
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = option.title,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isSelected) GuideAccent else GuideInk,
+                            )
+                            Text(
+                                text = option.desc,
+                                fontSize = 12.sp,
+                                color = GuideMuted,
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) GuideAccent else Color.Transparent)
+                                .border(
+                                    width = if (isSelected) 0.dp else 1.5.dp,
+                                    color = if (isSelected) Color.Transparent else GuideInk.copy(alpha = 0.22f),
+                                    shape = CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "已选中",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+private fun smoothProgress(clock: Float, start: Float, end: Float): Float =
+    ((clock - start) / (end - start)).coerceIn(0f, 1f)
+
+private fun easeOutQuad(t: Float): Float = 1f - (1f - t) * (1f - t)
+
+private fun easeOutQuart(t: Float): Float {
+    val inv = 1f - t
+    return 1f - inv * inv * inv * inv
 }

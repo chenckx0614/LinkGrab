@@ -9,12 +9,20 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.ExperimentalAnimationSpecApi
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -25,6 +33,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -82,7 +93,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarOutline
@@ -101,22 +111,29 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -131,7 +148,6 @@ import com.linkgrab.app.ui.theme.IOS26Choice
 import com.linkgrab.app.ui.theme.IOS26PageHeader
 import com.linkgrab.app.ui.theme.IOS26StickyPage
 import com.linkgrab.app.ui.theme.IOS26IconSize
-import com.linkgrab.app.ui.theme.IOS27TextField
 import com.linkgrab.app.ui.theme.IOSCornerMedium
 import com.linkgrab.app.ui.theme.IOSCornerSmall
 import com.linkgrab.app.ui.theme.IOSRed
@@ -150,7 +166,15 @@ import com.linkgrab.app.ui.glass.MenuIcon
 import com.linkgrab.app.ui.glass.NexioMenu
 import com.linkgrab.app.ui.glass.rememberLastNonNull
 import com.haooz.nexioui.dropdown.DropdownItem
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.basic.Search
+import com.haooz.nexioui.icon.basic.SearchCleanup
 import com.haooz.nexioui.iconbutton.IconButton
+import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.softglass.GlassMaterialLevel
+import com.haooz.softglass.LocalGlassMaterialLevel
+import com.haooz.softglass.shape.ContinuousCapsule
+import androidx.compose.runtime.rememberCoroutineScope
 import com.linkgrab.app.ui.theme.IOS26HeaderHeight
 import com.linkgrab.app.ui.theme.iosSecondaryLabel
 import com.linkgrab.app.ui.theme.iosTertiaryBackground
@@ -173,6 +197,261 @@ private fun historyTypeName(raw: String): String = when (raw) {
     else -> raw.ifBlank { "其他" }
 }
 
+/**
+ * 历史记录页玻璃胶囊搜索框（对齐课程表设置搜索框造型与展开关闭动效，
+ * 材质层与下方 [IOS26Choice] 玻璃筛选标签 1:1 统一，适配柔光 / 液态 / 磨砂 / 无材质及深浅色）。
+ */
+@Composable
+private fun HistoryGlassSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = isInDarkTheme()
+    val material = LocalGlassMaterialLevel.current
+    val glassOn = material != GlassMaterialLevel.NONE
+    val accent = iosBlue()
+    val capsuleShape = ContinuousCapsule
+    val shadowShape = RoundedCornerShape(50)
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val highlight = remember(scope, isDark) {
+        InteractiveHighlight(animationScope = scope, isDark = { isDark })
+    }
+
+    val topFill by animateColorAsState(
+        targetValue = when {
+            !glassOn -> iosTertiaryBackground()
+            isDark -> Color.White.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.16f else 0.13f)
+            else -> Color.White.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.88f else 0.84f)
+        },
+        animationSpec = tween(180),
+        label = "searchGlassTop",
+    )
+    val bottomFill by animateColorAsState(
+        targetValue = when {
+            !glassOn -> iosTertiaryBackground()
+            isDark -> Color.White.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.08f else 0.07f)
+            else -> Color.White.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.56f else 0.64f)
+        },
+        animationSpec = tween(180),
+        label = "searchGlassBottom",
+    )
+    val rimBrush = remember(expanded, isDark, glassOn, material, accent) {
+        when {
+            !glassOn -> null
+            expanded -> Brush.verticalGradient(
+                listOf(
+                    accent.copy(alpha = if (isDark) 0.56f else 0.44f),
+                    accent.copy(alpha = if (isDark) 0.24f else 0.18f),
+                ),
+            )
+            isDark -> Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.28f else 0.20f),
+                    Color.White.copy(alpha = 0.06f),
+                ),
+            )
+            else -> Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.96f),
+                    Color.White.copy(alpha = if (material == GlassMaterialLevel.LIQUID) 0.40f else 0.54f),
+                ),
+            )
+        }
+    }
+    val iconTint by animateColorAsState(
+        targetValue = if (expanded) accent else iosSecondaryLabel(),
+        animationSpec = tween(160),
+        label = "searchIconTint",
+    )
+
+    LaunchedEffect(expanded) {
+        if (!expanded) {
+            focusManager.clearFocus()
+        }
+    }
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(46.dp)
+                .then(
+                    if (glassOn && !isDark) {
+                        Modifier.shadow(
+                            elevation = if (expanded) 8.dp else 5.dp,
+                            shape = shadowShape,
+                            clip = false,
+                            ambientColor = if (expanded) accent.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.06f),
+                            spotColor = if (expanded) accent.copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.09f),
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .clip(capsuleShape)
+                .background(Brush.verticalGradient(listOf(topFill, bottomFill)), capsuleShape)
+                .then(
+                    if (rimBrush != null) {
+                        Modifier.border(if (expanded) 1.dp else 0.8.dp, rimBrush, capsuleShape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(highlight.gestureModifier),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (glassOn) {
+                Box(Modifier.matchParentSize().then(highlight.modifier))
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = TextStyle(
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = iosLabel(),
+                ),
+                cursorBrush = SolidColor(accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { if (it.isFocused && !expanded) onExpandedChange(true) }
+                    .padding(horizontal = 14.dp),
+                decorationBox = { innerTextField ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = NexioIcons.Basic.Search,
+                            contentDescription = "搜索",
+                            tint = iconTint,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = placeholder,
+                                    color = iosSecondaryLabel().copy(alpha = 0.82f),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            innerTextField()
+                        }
+                        AnimatedVisibility(
+                            visible = query.isNotEmpty(),
+                            enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.7f),
+                            exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.7f),
+                        ) {
+                            Icon(
+                                imageVector = NexioIcons.Basic.SearchCleanup,
+                                contentDescription = "清除",
+                                tint = iosSecondaryLabel(),
+                                modifier = Modifier
+                                    .padding(start = 6.dp)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onQueryChange("") },
+                            )
+                        }
+                    }
+                },
+            )
+        }
+
+        // 展开时右侧滑入圆形玻璃关闭按钮（对齐 NexioUI SearchBar 缩放 + 模糊动效）
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandHorizontally(tween(260)) + slideInHorizontally(tween(260)) { it / 2 } + fadeIn(tween(220)),
+            exit = shrinkHorizontally(tween(220)) + slideOutHorizontally(tween(220)) { it / 2 } + fadeOut(tween(160)),
+        ) {
+            val scale by transition.animateFloat(
+                transitionSpec = { tween(260) },
+                label = "searchCloseScale",
+            ) { state -> if (state == EnterExitState.Visible) 1f else 0.65f }
+            val blur by transition.animateDp(
+                transitionSpec = { tween(260) },
+                label = "searchCloseBlur",
+            ) { state -> if (state == EnterExitState.Visible) 0.dp else 6.dp }
+
+            Box(
+                modifier = Modifier
+                    .padding(start = 10.dp)
+                    .size(46.dp)
+                    .blur(blur)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .then(
+                        if (glassOn && !isDark) {
+                            Modifier.shadow(
+                                elevation = 5.dp,
+                                shape = CircleShape,
+                                clip = false,
+                                ambientColor = Color.Black.copy(alpha = 0.06f),
+                                spotColor = Color.Black.copy(alpha = 0.10f),
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(topFill, bottomFill)), CircleShape)
+                    .then(
+                        if (rimBrush != null) {
+                            Modifier.border(
+                                0.8.dp,
+                                Brush.verticalGradient(
+                                    if (isDark) {
+                                        listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
+                                    } else {
+                                        listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.50f))
+                                    },
+                                ),
+                                CircleShape,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clickable {
+                        onQueryChange("")
+                        onExpandedChange(false)
+                        focusManager.clearFocus()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "关闭搜索",
+                    tint = iosLabel(),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (String) -> Unit) {
@@ -189,7 +468,6 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchMode by rememberSaveable { mutableStateOf(false) }
-    val searchFocus = remember { FocusRequester() }
     var selectionMode by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<Long>()) }
     var pendingDelete by remember { mutableStateOf<List<HistoryItem>?>(null) }
@@ -259,36 +537,21 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                     }
                 },
         ) {
-        // Opening search returns the lazy list to the top so its input is present
-        // even when search was opened while viewing a distant history record.
-        key(searchMode) {
         IOS26StickyPage(
             title = if (selectionMode) "已选 ${visibleSelected.size} 项" else "历史记录",
             onBack = { if (selectionMode) exitSelection() else onBack() },
             spacedBy = 10.dp,
             recordBackdrop = menuVisible,
             overlay = { backdrop ->
-                // 吸顶栏右侧按钮组：与栏同一条基线（栏高 52dp、按钮 42dp → 顶边内缩 5dp），
-                // 右缘留 20dp 与栏内边距对齐。菜单面板的位置由库按这颗按钮算，不用手动补偿。
+                // 吸顶栏右侧按钮：与栏同一条基线（栏高 52dp、按钮 42dp → 顶边内缩 5dp），
+                // 右缘留 20dp 与栏内边距对齐。搜索已改为页内常驻 NexioUI 搜索框。
                 Box(
                     Modifier
                         .fillMaxSize()
                         .padding(top = headerTopInset + 5.dp, end = 20.dp),
                     contentAlignment = Alignment.TopEnd,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            icon = if (searchMode) Icons.Default.Close else Icons.Default.Search,
-                            contentDescription = if (searchMode) "关闭搜索" else "搜索",
-                            onClick = {
-                                searchMode = !searchMode
-                                if (!searchMode) searchQuery = ""
-                            },
-                            backdrop = backdrop,
-                            containerAlpha = LocalTopBarMaterialAlpha.current,
-                            modifier = Modifier.padding(end = 12.dp),
-                        )
-                        NexioMenu(
+                    NexioMenu(
                             show = showMenu,
                             onDismiss = { showMenu = false },
                             backdrop = backdrop,
@@ -356,22 +619,23 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                                 )
                             },
                         )
-                    }
                 }
             },
         ) {
             item { IOS26PageHeader("历史记录", "查看和继续处理已解析的内容", topPadding = 0.dp) }
-            if (searchMode) {
-                item {
-                    IOS27TextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = "搜索标题、作者或链接",
-                        singleLine = true,
-                        modifier = Modifier.focusRequester(searchFocus),
-                    )
-                    LaunchedEffect(Unit) { searchFocus.requestFocus() }
-                }
+            item {
+                // 玻璃胶囊搜索框（视觉对齐课程表搜索框与下方玻璃筛选标签，4 档材质/深浅色全适配）
+                HistoryGlassSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    expanded = searchMode,
+                    onExpandedChange = { expanded ->
+                        searchMode = expanded
+                        if (!expanded) searchQuery = ""
+                    },
+                    placeholder = "搜索标题、作者或链接",
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             item {
                 Row(
@@ -523,7 +787,6 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                     )
                 }
             }
-        }
         }
         }
         // 历史详情浮层：放在 IOS26Canvas Box 里（与页面同原点，窗口坐标才对得上）
