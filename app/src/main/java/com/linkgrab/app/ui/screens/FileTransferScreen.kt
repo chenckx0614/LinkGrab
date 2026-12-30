@@ -77,7 +77,7 @@ fun FileTransferScreen(
             item {
                 IOS26PageHeader(
                     "文件传输",
-                    "免登录的大文件中转站：手机上传，电脑取件。",
+                    "免登录的大文件中转站：手机上传，电脑取件",
                     topPadding = 0.dp,
                 )
             }

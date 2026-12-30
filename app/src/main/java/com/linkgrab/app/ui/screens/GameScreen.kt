@@ -1,5 +1,7 @@
 package com.linkgrab.app.ui.screens
 
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.haooz.softglass.shape.ContinuousCapsule
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -41,7 +43,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -560,7 +561,7 @@ fun WebPageScreen(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(50))
+                                .clip(ContinuousCapsule)
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                     retry()
@@ -573,7 +574,7 @@ fun WebPageScreen(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(50))
+                                .clip(ContinuousCapsule)
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                     openInBrowser()
@@ -958,7 +959,7 @@ fun WebPageScreen(
                 Column(
                     Modifier
                         .fillMaxWidth(0.92f)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(ContinuousRoundedRectangle(18.dp))
                         .background(iosBackground())
                         .clickable(
                             indication = null,
@@ -980,7 +981,7 @@ fun WebPageScreen(
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(50))
+                                .clip(ContinuousCapsule)
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                     diagnostics = null

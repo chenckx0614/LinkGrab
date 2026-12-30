@@ -1,5 +1,6 @@
 package com.linkgrab.app.ui.screens
 
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import android.content.ContentValues
 import android.content.Context
 import android.os.Build
@@ -197,14 +198,14 @@ fun MusicScreen(onBack: () -> Unit) {
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .size(64.dp)
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(ContinuousRoundedRectangle(14.dp))
                                         .background(iosTertiaryBackground()),
                                 )
                             } else {
                                 Box(
                                     Modifier
                                         .size(64.dp)
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(ContinuousRoundedRectangle(14.dp))
                                         .background(iosBlue().copy(alpha = 0.12f)),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -265,7 +266,7 @@ fun MusicScreen(onBack: () -> Unit) {
                                 Modifier
                                     .fillMaxWidth()
                                     .heightIn(max = 220.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(ContinuousRoundedRectangle(12.dp))
                                     .background(iosTertiaryBackground().copy(alpha = 0.5f))
                                     .verticalScroll(rememberScrollState())
                                     .padding(12.dp),
@@ -361,7 +362,7 @@ private fun QualityChip(
     val haptic = LocalHapticFeedback.current
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(ContinuousRoundedRectangle(12.dp))
             .background(background)
             .border(
                 width = 0.5.dp,

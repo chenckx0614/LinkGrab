@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,13 +37,17 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1447,14 +1452,12 @@ private fun GuideMaterialStep(
                         )
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
-                    Image(
-                        painter = painterResource(option.previewRes),
-                        contentDescription = option.title,
-                        contentScale = ContentScale.Crop,
+                    GuideMaterialBarPreview(
+                        level = option.level,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(MATERIAL_CARD_ASPECT * 1.04f)
-                            .clip(ContinuousRoundedRectangle(12.dp)),
+                            .height(66.dp)
+                            .clip(ContinuousRoundedRectangle(14.dp)),
                     )
 
                     Spacer(Modifier.height(6.dp))
@@ -1506,6 +1509,165 @@ private fun GuideMaterialStep(
         }
 
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+/**
+ * 实时绘制的新版双页签（首页 / 工具箱）+ 右侧独立圆形「设置」按钮材质预览，
+ * 取代旧版 3 页签静态截图：清晰展示柔光 / 液态 / 磨砂 / 无材质四档质感差异。
+ */
+@Composable
+private fun GuideMaterialBarPreview(
+    level: GlassMaterialLevel,
+    modifier: Modifier = Modifier,
+) {
+    val barHeight = 46.dp
+    val capsuleFill = when (level) {
+        GlassMaterialLevel.SOFT -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.44f)),
+        )
+        GlassMaterialLevel.LIQUID -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.16f)),
+        )
+        GlassMaterialLevel.FROSTED -> Brush.verticalGradient(
+            listOf(Color(0xFFF6F7FB).copy(alpha = 0.84f), Color(0xFFEDF0F7).copy(alpha = 0.74f)),
+        )
+        GlassMaterialLevel.NONE -> Brush.verticalGradient(
+            listOf(Color.White, Color.White),
+        )
+    }
+    val rimBrush = when (level) {
+        GlassMaterialLevel.SOFT -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.88f), Color.White.copy(alpha = 0.34f)),
+        )
+        GlassMaterialLevel.LIQUID -> Brush.sweepGradient(
+            listOf(
+                Color.White.copy(alpha = 0.95f),
+                Color(0xFF7FD9FF).copy(alpha = 0.82f),
+                Color.White.copy(alpha = 0.65f),
+                Color(0xFFFFA8DC).copy(alpha = 0.78f),
+                Color(0xFFFFE59B).copy(alpha = 0.62f),
+                Color.White.copy(alpha = 0.95f),
+            ),
+        )
+        GlassMaterialLevel.FROSTED -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.65f), Color.Black.copy(alpha = 0.06f)),
+        )
+        GlassMaterialLevel.NONE -> Brush.verticalGradient(
+            listOf(Color.Black.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.06f)),
+        )
+    }
+    val rimWidth = if (level == GlassMaterialLevel.LIQUID) 1.3.dp else 0.85.dp
+    val activePillBg = when (level) {
+        GlassMaterialLevel.SOFT -> Color.White.copy(alpha = 0.56f)
+        GlassMaterialLevel.LIQUID -> Color.White.copy(alpha = 0.38f)
+        GlassMaterialLevel.FROSTED -> Color.White.copy(alpha = 0.82f)
+        GlassMaterialLevel.NONE -> Color(0xFFEBEEF4)
+    }
+    val iconColor = Color(0xFF1D2330).copy(alpha = if (level == GlassMaterialLevel.LIQUID) 0.92f else 0.82f)
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        // 彩光衬底：无材质档保持纯净浅灰，其余三档用柔粉天蓝极光凸显折射与雾化差异
+        Canvas(Modifier.fillMaxSize()) {
+            if (level == GlassMaterialLevel.NONE) {
+                drawRect(Color(0xFFF3F5F8))
+            } else {
+                drawRect(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFFCDE4FF), Color(0xFFFFCBE7), Color(0xFFC8C7FA)),
+                    ),
+                )
+                val blurBoost = if (level == GlassMaterialLevel.FROSTED) 0.25f else 0.45f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFFF9BD2).copy(alpha = blurBoost), Color.Transparent),
+                        center = Offset(size.width * 0.42f, size.height * 0.35f),
+                        radius = size.width * 0.42f,
+                    ),
+                    center = Offset(size.width * 0.42f, size.height * 0.35f),
+                    radius = size.width * 0.42f,
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFF7CB9FF).copy(alpha = blurBoost), Color.Transparent),
+                        center = Offset(size.width * 0.78f, size.height * 0.65f),
+                        radius = size.width * 0.38f,
+                    ),
+                    center = Offset(size.width * 0.78f, size.height * 0.65f),
+                    radius = size.width * 0.38f,
+                )
+            }
+        }
+
+        // 新版双页签胶囊（首页 / 工具箱）+ 右侧独立圆形设置按钮
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .width(152.dp)
+                    .height(barHeight)
+                    .clip(ContinuousCapsule)
+                    .background(capsuleFill, ContinuousCapsule)
+                    .border(rimWidth, rimBrush, ContinuousCapsule)
+                    .padding(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 选中态「首页」
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(ContinuousCapsule)
+                        .background(activePillBg, ContinuousCapsule)
+                        .then(
+                            if (level == GlassMaterialLevel.LIQUID) {
+                                Modifier.border(
+                                    1.dp,
+                                    Brush.verticalGradient(
+                                        listOf(Color.White.copy(alpha = 0.95f), Color(0xFF88DAFF).copy(alpha = 0.55f)),
+                                    ),
+                                    ContinuousCapsule,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(Icons.Default.Home, contentDescription = null, tint = iconColor, modifier = Modifier.size(16.dp))
+                    Text("首页", fontSize = 9.5.sp, fontWeight = FontWeight.Medium, color = iconColor, lineHeight = 10.sp)
+                }
+                // 未选中态「工具箱」
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(Icons.Default.Build, contentDescription = null, tint = iconColor.copy(alpha = 0.68f), modifier = Modifier.size(15.dp))
+                    Text("工具箱", fontSize = 9.5.sp, fontWeight = FontWeight.Medium, color = iconColor.copy(alpha = 0.68f), lineHeight = 10.sp)
+                }
+            }
+
+            // 右侧独立圆形设置按钮
+            Box(
+                modifier = Modifier
+                    .size(barHeight)
+                    .clip(CircleShape)
+                    .background(capsuleFill, CircleShape)
+                    .border(rimWidth, rimBrush, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Settings, contentDescription = null, tint = iconColor, modifier = Modifier.size(20.dp))
+            }
+        }
     }
 }
 

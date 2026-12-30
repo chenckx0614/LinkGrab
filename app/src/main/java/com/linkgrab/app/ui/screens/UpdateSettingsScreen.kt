@@ -73,7 +73,7 @@ fun UpdateSettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             recordBackdrop = sourceExpanded || sourceFraction > 0.01f,
         ) {
             item {
-                IOS26PageHeader("更新设置", "管理 LinkGrab 的版本更新。", topPadding = 0.dp)
+                IOS26PageHeader("更新设置", "管理 LinkGrab 的版本更新", topPadding = 0.dp)
             }
 
             item {

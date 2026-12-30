@@ -1,5 +1,6 @@
 package com.linkgrab.app.ui.screens
 
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -292,7 +293,7 @@ private fun AudioTargetChip(
     val haptic = LocalHapticFeedback.current
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(ContinuousRoundedRectangle(12.dp))
             .background(if (enabled) background else background.copy(alpha = 0.4f))
             .border(
                 width = 0.5.dp,

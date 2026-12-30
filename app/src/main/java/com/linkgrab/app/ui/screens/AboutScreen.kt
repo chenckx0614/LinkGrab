@@ -126,7 +126,7 @@ fun AboutScreen(
             spacedBy = 12.dp,
         ) {
             item {
-                IOS26PageHeader("关于应用", "了解 LinkGrab 的版本与来历。", topPadding = 0.dp)
+                IOS26PageHeader("关于应用", "了解 LinkGrab 的版本与来历", topPadding = 0.dp)
             }
 
             // ===== 应用身份：大图标 + 应用名 + 版本（Nexio 同构） =====

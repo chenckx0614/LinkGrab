@@ -92,7 +92,9 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarOutline
@@ -115,12 +117,15 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -195,6 +200,44 @@ private fun historyTypeName(raw: String): String = when (raw) {
     "audio" -> "音频"
     "unknown" -> "其他"
     else -> raw.ifBlank { "其他" }
+}
+
+/** 横向滚动容器边缘渐隐遮罩，避免筛选胶囊在容器边缘被生硬截断。 */
+private fun Modifier.horizontalFadeEdges(
+    showStart: Boolean,
+    showEnd: Boolean,
+    fadeWidthDp: Float = 22f,
+): Modifier = if (!showStart && !showEnd) {
+    this
+} else {
+    this
+        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val fadePx = (fadeWidthDp * density).coerceAtMost(size.width * 0.25f)
+            if (showStart) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        1f to Color.Black,
+                        startX = 0f,
+                        endX = fadePx,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (showEnd) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        0f to Color.Black,
+                        1f to Color.Transparent,
+                        startX = size.width - fadePx,
+                        endX = size.width,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
 }
 
 /**
@@ -638,10 +681,15 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                 )
             }
             item {
+                val platformScroll = rememberScrollState()
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
+                        .horizontalFadeEdges(
+                            showStart = platformScroll.value > 0,
+                            showEnd = platformScroll.value < platformScroll.maxValue,
+                        )
+                        .horizontalScroll(platformScroll)
                         .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -654,10 +702,15 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                 }
             }
             item {
+                val typeScroll = rememberScrollState()
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
+                        .horizontalFadeEdges(
+                            showStart = typeScroll.value > 0,
+                            showEnd = typeScroll.value < typeScroll.maxValue,
+                        )
+                        .horizontalScroll(typeScroll)
                         .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -688,8 +741,26 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
             }
             if (history.isEmpty()) {
                 item {
-                    Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.fillMaxWidth().fillParentMaxHeight(0.46f),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(iosTertiaryBackground()),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.History,
+                                    contentDescription = null,
+                                    tint = iosSecondaryLabel().copy(alpha = 0.72f),
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
                             Text(
                                 "还没有历史记录",
                                 color = iosLabel(),
@@ -700,7 +771,7 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                             Text(
                                 "解析一个链接后，它会出现在这里",
                                 color = iosSecondaryLabel(),
-                                modifier = Modifier.padding(top = 8.dp),
+                                modifier = Modifier.padding(top = 6.dp),
                                 fontSize = 14.sp,
                             )
                         }
@@ -708,8 +779,26 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                 }
             } else if (filtered.isEmpty()) {
                 item {
-                    Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.fillMaxWidth().fillParentMaxHeight(0.46f),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(iosTertiaryBackground()),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SearchOff,
+                                    contentDescription = null,
+                                    tint = iosSecondaryLabel().copy(alpha = 0.72f),
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
                             Text(
                                 "没有匹配的记录",
                                 color = iosLabel(),
@@ -720,7 +809,7 @@ fun HistoryScreen(viewModel: MainViewModel, onBack: () -> Unit, onParseUrl: (Str
                             Text(
                                 "换个关键词或筛选条件试试",
                                 color = iosSecondaryLabel(),
-                                modifier = Modifier.padding(top = 8.dp),
+                                modifier = Modifier.padding(top = 6.dp),
                                 fontSize = 14.sp,
                             )
                         }

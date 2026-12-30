@@ -1,5 +1,6 @@
 package com.linkgrab.app.ui.screens
 
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,7 +32,7 @@ fun ShimmerBox(
     Box(
         modifier = modifier
             .size(width, height)
-            .clip(RoundedCornerShape(radius))
+            .clip(ContinuousRoundedRectangle(radius))
             .background(iosTertiaryBackground()),
     )
 }

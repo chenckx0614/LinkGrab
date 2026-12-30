@@ -1,5 +1,6 @@
 package com.linkgrab.app.ui.screens
 
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OpenInNew
@@ -146,14 +146,14 @@ internal fun ConvertProgress(fraction: Float, label: String) {
             Modifier
                 .fillMaxWidth()
                 .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
+                .clip(ContinuousRoundedRectangle(3.dp))
                 .background(iosTertiaryBackground()),
         ) {
             Box(
                 Modifier
                     .fillMaxWidth(value)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(3.dp))
+                    .clip(ContinuousRoundedRectangle(3.dp))
                     .background(iosBlue()),
             )
         }

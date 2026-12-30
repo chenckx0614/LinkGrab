@@ -124,7 +124,7 @@ fun SettingsScreen(
             bottomSpacing = if (onBack != null) 28.dp else bottomBarClearance(),
             recordBackdrop = materialExpanded || modeExpanded || materialFraction > 0.01f || modeFraction > 0.01f,
         ) {
-            item { IOS26PageHeader("设置", "让 LinkGrab 更符合你的使用习惯。", topPadding = 0.dp) }
+            item { IOS26PageHeader("设置", "让 LinkGrab 更符合你的使用习惯", topPadding = 0.dp) }
 
             // 分组标题语言与二级页（更新设置/关于应用）统一：
             // panel 外 14sp 中性色小标题，panel 内不再放 20sp 大标题。

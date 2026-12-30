@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.ConvertFile
-import com.haooz.nexioui.icon.extended.Favorites
 import com.haooz.nexioui.icon.extended.Forward
 import com.haooz.nexioui.icon.extended.Image
 import com.haooz.nexioui.icon.extended.Link
@@ -44,12 +43,12 @@ import com.linkgrab.app.ui.theme.IOS26PageHeader
 import com.linkgrab.app.ui.theme.IOS26Panel
 import com.linkgrab.app.ui.theme.IOS26StickyPage
 import com.linkgrab.app.ui.theme.IOSCornerXSmall
-import com.linkgrab.app.ui.theme.iosBlue
 import com.linkgrab.app.ui.theme.iosDisclosureColor
 import com.linkgrab.app.ui.theme.iosLabel
 import com.linkgrab.app.ui.theme.iosSecondaryLabel
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.SportsEsports
 
 @Composable
 fun ToolboxScreen(
@@ -63,7 +62,7 @@ fun ToolboxScreen(
     IOS26Canvas {
         IOS26StickyPage(title = "工具") {
             item {
-                IOS26PageHeader("工具", "为已经保存的内容，准备下一步。", topPadding = 0.dp)
+                IOS26PageHeader("工具", "为已经保存的内容，准备下一步", topPadding = 0.dp)
             }
             item {
                 IOS26Panel(Modifier.fillMaxWidth()) {
@@ -73,20 +72,12 @@ fun ToolboxScreen(
                     IOS26Divider(Modifier.padding(vertical = 4.dp))
                     ToolRow("图片转换", "转换 JPG、PNG、WebP 或 BMP", onNavigateToImageConvert, SettingsAccent.Blue, NexioIcons.Image)
                     IOS26Divider(Modifier.padding(vertical = 4.dp))
-                    ToolRow("奶蛙消消乐", "顺便玩一局，摸鱼必备", onNavigateToGame, SettingsAccent.Red, NexioIcons.Favorites)
+                    ToolRow("奶蛙消消乐", "顺便玩一局，摸鱼必备", onNavigateToGame, SettingsAccent.Red, Icons.Default.SportsEsports)
                     IOS26Divider(Modifier.padding(vertical = 4.dp))
                     ToolRow("文件传输", "文叔叔 / AirPortal / 轻松传等 6 个中转站", onNavigateToFileTransfer, SettingsAccent.Green, NexioIcons.Forward)
                     IOS26Divider(Modifier.padding(vertical = 4.dp))
                     ToolRow("网盘直链", "夸克 / UC 网盘文件一键取下载直链", onNavigateToPanDirect, SettingsAccent.Cyan, NexioIcons.Link)
                 }
-            }
-            item {
-                Text(
-                    "更多工具会在这里出现",
-                    color = iosSecondaryLabel(),
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                    fontSize = 14.sp,
-                )
             }
         }
     }

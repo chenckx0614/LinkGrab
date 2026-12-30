@@ -73,7 +73,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -943,14 +942,14 @@ private fun VideoControlsOverlay(
                             Modifier
                                 .fillMaxWidth()
                                 .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
+                                .clip(ContinuousRoundedRectangle(2.dp))
                                 .background(Color.White.copy(alpha = 0.26f)),
                         )
                         Box(
                             Modifier
                                 .fillMaxWidth(progress)
                                 .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
+                                .clip(ContinuousRoundedRectangle(2.dp))
                                 .background(Color.White),
                         )
                         Box(
@@ -1218,7 +1217,7 @@ private fun ResultBottomBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(ContinuousRoundedRectangle(16.dp))
                             .background(iosBlue()),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
@@ -1256,7 +1255,7 @@ private fun LiveBadge(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .padding(8.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(ContinuousRoundedRectangle(8.dp))
             .background(Color.Black.copy(alpha = 0.45f))
             .padding(horizontal = 7.dp, vertical = 3.dp),
     ) {

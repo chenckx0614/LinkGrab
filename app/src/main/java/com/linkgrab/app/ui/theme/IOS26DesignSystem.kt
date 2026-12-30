@@ -16,6 +16,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -417,30 +418,66 @@ fun IOS27TextField(
     singleLine: Boolean = true,
     keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
 ) {
-    val fieldShape = if (singleLine && label == null) ContinuousCapsule else IOSCornerXSmall
+    val isDark = isInDarkTheme()
+    val material = LocalGlassMaterialLevel.current
+    val glassOn = material != GlassMaterialLevel.NONE
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val fieldShape = if (singleLine && label == null) ContinuousCapsule else ContinuousRoundedRectangle(16.dp)
+    val accent = iosBlue()
+    val containerFill = when {
+        !glassOn -> iosTertiaryBackground()
+        isDark -> Color.White.copy(alpha = if (focused) 0.11f else 0.08f)
+        else -> Color(0xFFF3F5F9).copy(alpha = if (focused) 0.96f else 0.88f)
+    }
+    val rimBrush = remember(focused, isDark, glassOn, accent) {
+        when {
+            focused -> Brush.verticalGradient(
+                listOf(
+                    accent.copy(alpha = if (isDark) 0.56f else 0.44f),
+                    accent.copy(alpha = if (isDark) 0.24f else 0.18f),
+                ),
+            )
+            !glassOn -> null
+            isDark -> Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.06f)),
+            )
+            else -> Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = 0.07f), Color.Black.copy(alpha = 0.04f)),
+            )
+        }
+    }
     TextField(
         value = value,
         onValueChange = onValueChange,
+        interactionSource = interactionSource,
         modifier = modifier
             .fillMaxWidth()
-            .clip(fieldShape),
+            .clip(fieldShape)
+            .then(
+                if (rimBrush != null) {
+                    Modifier.border(if (focused) 1.dp else 0.75.dp, rimBrush, fieldShape)
+                } else {
+                    Modifier
+                },
+            ),
         singleLine = singleLine,
         keyboardOptions = keyboardOptions,
         label = label?.let { { Text(it) } },
         placeholder = placeholder?.let { { Text(it, color = iosSecondaryLabel()) } },
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = iosTertiaryBackground(),
-            unfocusedContainerColor = iosTertiaryBackground(),
-            disabledContainerColor = iosTertiaryBackground().copy(alpha = 0.5f),
+            focusedContainerColor = containerFill,
+            unfocusedContainerColor = containerFill,
+            disabledContainerColor = containerFill.copy(alpha = 0.5f),
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
             disabledIndicatorColor = Color.Transparent,
             errorIndicatorColor = Color.Transparent,
             focusedTextColor = iosLabel(),
             unfocusedTextColor = iosLabel(),
-            focusedLabelColor = iosSecondaryLabel(),
+            focusedLabelColor = accent,
             unfocusedLabelColor = iosSecondaryLabel(),
-            cursorColor = iosBlue(),
+            cursorColor = accent,
             focusedTrailingIconColor = iosSecondaryLabel(),
             unfocusedTrailingIconColor = iosSecondaryLabel(),
         ),

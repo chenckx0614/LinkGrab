@@ -1,5 +1,6 @@
 package com.linkgrab.app.ui.screens
 
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -188,7 +189,7 @@ fun ImageConvertScreen(onBack: () -> Unit) {
                         fontSize = 14.sp,
                         color = iosBlue(),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(ContinuousRoundedRectangle(8.dp))
                             .clickable {
                                 sources = emptyList()
                                 results = emptyList()
@@ -311,7 +312,7 @@ private fun ImageTargetChip(
     val haptic = LocalHapticFeedback.current
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(ContinuousRoundedRectangle(12.dp))
             .background(background)
             .border(
                 width = 0.5.dp,

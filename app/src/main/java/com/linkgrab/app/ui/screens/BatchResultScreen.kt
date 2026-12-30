@@ -1,5 +1,6 @@
 package com.linkgrab.app.ui.screens
 
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
@@ -146,7 +146,7 @@ fun BatchResultScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(ContinuousRoundedRectangle(16.dp))
                         .background(if (enabled) iosBlue() else iosTertiaryBackground())
                         .clickable(enabled = enabled) {
                             haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
@@ -196,7 +196,7 @@ private fun BatchCard(item: BatchParseItem, selected: Boolean, onToggle: () -> U
                 Modifier
                     .width(64.dp)
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(ContinuousRoundedRectangle(10.dp))
                     .background(iosTertiaryBackground()),
                 contentAlignment = Alignment.Center,
             ) {

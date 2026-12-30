@@ -1,5 +1,6 @@
 package com.linkgrab.app.ui.screens
 
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -46,7 +46,7 @@ fun DonateScreen(onBack: () -> Unit) {
             spacedBy = 14.dp,
         ) {
             item {
-                IOS26PageHeader("捐赠支持", "请作者喝杯咖啡，继续更新。", topPadding = 0.dp)
+                IOS26PageHeader("捐赠支持", "请作者喝杯咖啡，继续更新", topPadding = 0.dp)
             }
 
             item {
@@ -58,7 +58,7 @@ fun DonateScreen(onBack: () -> Unit) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f)
-                            .clip(RoundedCornerShape(12.dp)),
+                            .clip(ContinuousRoundedRectangle(12.dp)),
                         contentScale = ContentScale.Fit,
                     )
                 }

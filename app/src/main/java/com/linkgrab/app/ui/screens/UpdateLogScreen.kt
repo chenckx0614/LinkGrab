@@ -29,6 +29,13 @@ data class UpdateLogItem(val version: String, val date: String, val changes: Lis
  * 一天里发好几个包时日志列表不再被版本号刷屏。
  */
 private val rawRecentLogs = listOf(
+    UpdateLogItem("4.0.7", "2026-12-30", listOf(
+        "引导页材质预览换成实时绘制的新底栏样式",
+        "下载管理菜单、并发选择和保存位置按钮统一新样式，修好副标题换行并居中空状态",
+        "历史记录筛选栏边缘加渐隐，空状态居中并补上图标",
+        "输入框换成连续圆角，加上细边框和聚焦高亮",
+        "各页面圆角统一成连续圆角，工具箱消消乐换成手柄图标，去掉多余文案和句号",
+    )),
     UpdateLogItem("4.0.6", "2026-12-30", listOf(
         "重做首次启动引导页，切换页面和选材质更顺手",
         "历史记录搜索改成常驻玻璃搜索框",
@@ -395,8 +402,8 @@ fun UpdateLogScreen(onBack: () -> Unit) {
             item {
                 IOS26PageHeader(
                     "更新日志",
-                    if (showArchived) "最近的改动，以及按主题归并的历史版本。"
-                    else "LinkGrab 的每一次改进。",
+                    if (showArchived) "最近的改动，以及按主题归并的历史版本"
+                    else "LinkGrab 的每一次改进",
                     topPadding = 0.dp,
                 )
             }

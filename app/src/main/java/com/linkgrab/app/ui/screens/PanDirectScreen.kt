@@ -1,5 +1,6 @@
 package com.linkgrab.app.ui.screens
 
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -306,7 +307,7 @@ fun PanDirectScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(ContinuousRoundedRectangle(10.dp))
                                 .background(iosTertiaryBackground().copy(alpha = 0.5f))
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                         ) {
@@ -477,7 +478,7 @@ private fun PanDriveChip(
     val haptic = LocalHapticFeedback.current
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(ContinuousRoundedRectangle(12.dp))
             .background(background)
             .border(
                 width = 0.5.dp,
@@ -507,7 +508,7 @@ private fun QuarkFileRow(file: QuarkFile, busy: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(ContinuousRoundedRectangle(14.dp))
             .background(iosTertiaryBackground().copy(alpha = 0.55f))
             .clickable(enabled = !busy) {
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)

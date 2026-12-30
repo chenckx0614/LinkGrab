@@ -14,17 +14,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.animation.core.animateFloatAsState
@@ -50,13 +51,20 @@ import com.linkgrab.app.ui.theme.IOS26Canvas
 import androidx.compose.foundation.background
 import com.linkgrab.app.ui.theme.IOS26Divider
 import com.linkgrab.app.ui.theme.IOS26IconSize
+import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Download
 import com.haooz.nexioui.icon.extended.Folder
 import com.haooz.nexioui.icon.extended.Store
+import com.haooz.softglass.shape.ContinuousCapsule
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.linkgrab.app.ui.designsystem.SettingsAccent
 import com.linkgrab.app.ui.designsystem.SettingsEntryIcon
+import com.linkgrab.app.ui.glass.MenuIcon
+import com.linkgrab.app.ui.glass.NexioMenu
+import com.linkgrab.app.ui.theme.IOS26Choice
 import com.linkgrab.app.ui.theme.LocalCourseTableStyle
+import com.linkgrab.app.ui.theme.LocalPageBackdrop
 import com.linkgrab.app.ui.theme.IOS26ListRow
 import com.linkgrab.app.ui.theme.IOS26PageHeader
 import com.linkgrab.app.ui.theme.IOS26Panel
@@ -120,7 +128,7 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             spacedBy = 14.dp,
         ) {
             item {
-                IOS26PageHeader("下载管理", "查看、暂停与恢复下载任务。", topPadding = 0.dp)
+                IOS26PageHeader("下载管理", "查看、暂停与恢复下载任务", topPadding = 0.dp)
             }
 
             // ---- 队列设置 ----
@@ -140,11 +148,11 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     ) {
                         SettingsEntryIcon(SettingsAccent.Blue, NexioIcons.Download)
                         Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f).padding(end = 10.dp)) {
                             Text("同时下载", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = iosLabel())
-                            Text("并发数，下一批下载生效", fontSize = 14.sp, color = iosSecondaryLabel(), modifier = Modifier.padding(top = 2.dp))
+                            Text("并发数，下批生效", fontSize = 14.sp, color = iosSecondaryLabel(), modifier = Modifier.padding(top = 2.dp))
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             (1..4).forEach { n ->
                                 val active = concurrency == n
                                 Text(
@@ -153,13 +161,13 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     color = if (active) androidx.compose.ui.graphics.Color.White else iosLabel(),
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .clip(ContinuousCapsule)
                                         .background(if (active) iosBlue() else iosTertiaryBackground())
                                         .clickable {
                                             haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                             viewModel.setDownloadConcurrency(n)
                                         }
-                                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
                                 )
                             }
                         }
@@ -179,41 +187,31 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                             ?: "默认存到相册 / 视频库的 LinkGrab 文件夹",
                         leading = { SettingsEntryIcon(SettingsAccent.Green, NexioIcons.Store) },
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             if (saveTreeName != null) {
-                                Text(
-                                    "恢复默认",
-                                    fontSize = 14.sp,
-                                    color = iosSecondaryLabel(),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .clickable {
-                                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                            viewModel.setCustomSaveTree(null)
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                IOS26Choice(
+                                    label = "恢复默认",
+                                    selected = false,
+                                    onClick = { viewModel.setCustomSaveTree(null) },
                                 )
                             }
-                            Text(
-                                if (saveTreeName != null) "更改" else "选择",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = iosBlue(),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                        pickFolder.launch(
-                                            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                                                addFlags(
-                                                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                                                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                                                )
-                                            }
-                                        )
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                            IOS26Choice(
+                                label = if (saveTreeName != null) "更改" else "选择",
+                                selected = true,
+                                onClick = {
+                                    pickFolder.launch(
+                                        Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                                            addFlags(
+                                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                                            )
+                                        }
+                                    )
+                                },
                             )
                         }
                     }
@@ -223,14 +221,42 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             // ---- 任务列表 ----
             if (tasks.isEmpty()) {
                 item {
-                    IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 16.dp) {
-                        Text(
-                            "还没有下载任务\n在首页解析后即可下载",
-                            fontSize = 15.sp,
-                            color = iosSecondaryLabel(),
-                            lineHeight = 24.sp,
-                            modifier = Modifier.padding(vertical = 18.dp),
-                        )
+                    IOS26Panel(Modifier.fillMaxWidth(), contentPadding = 24.dp) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(CircleShape)
+                                    .background(iosTertiaryBackground()),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = NexioIcons.Download,
+                                    contentDescription = null,
+                                    tint = iosSecondaryLabel().copy(alpha = 0.72f),
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                "还没有下载任务",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = iosLabel(),
+                                letterSpacing = (-0.2).sp,
+                            )
+                            Text(
+                                "在首页解析后即可下载",
+                                fontSize = 14.sp,
+                                color = iosSecondaryLabel(),
+                                modifier = Modifier.padding(top = 5.dp),
+                            )
+                        }
                     }
                 }
             } else {
@@ -262,7 +288,7 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                         color = iosBlue(),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(ContinuousRoundedRectangle(12.dp))
                             .clickable { viewModel.clearFinishedTasks() }
                             .padding(vertical = 10.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -298,7 +324,7 @@ private fun TaskRow(
         Box(
             Modifier
                 .size(38.dp)
-                .clip(RoundedCornerShape(11.dp))
+                .clip(ContinuousRoundedRectangle(11.dp))
                 .background(iosTertiaryBackground()),
             contentAlignment = Alignment.Center,
         ) {
@@ -351,13 +377,13 @@ private fun TaskRow(
                         .padding(top = 6.dp)
                         .fillMaxWidth(0.82f)
                         .height(3.dp)
-                        .background(iosTertiaryBackground(), RoundedCornerShape(2.dp)),
+                        .background(iosTertiaryBackground(), ContinuousCapsule),
                 ) {
                     Box(
                         Modifier
                             .fillMaxWidth(animatedProgress)
                             .height(3.dp)
-                            .background(iosBlue(), RoundedCornerShape(2.dp)),
+                            .background(iosBlue(), ContinuousCapsule),
                     )
                 }
             }
@@ -370,32 +396,31 @@ private fun TaskRow(
             DownloadStatus.Failed -> RowButton(Icons.Default.Refresh, "重试", onResume)
             DownloadStatus.Canceled -> {}
             DownloadStatus.Success -> if (savedUri != null) {
-                Box {
-                    RowButton(Icons.Default.MoreVert, "更多", onClick = { showMenu = true })
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("打开", fontSize = 15.sp) },
-                            onClick = {
-                                showMenu = false
-                                openSavedMedia(context, savedUri)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("分享", fontSize = 15.sp) },
-                            onClick = {
-                                showMenu = false
-                                shareSavedMedia(context, savedUri)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("复制保存位置", fontSize = 15.sp) },
-                            onClick = {
-                                showMenu = false
-                                copySavedLocation(context, savedUri)
-                            },
-                        )
-                    }
-                }
+                NexioMenu(
+                    show = showMenu,
+                    onDismiss = { showMenu = false },
+                    backdrop = LocalPageBackdrop.current,
+                    items = listOf(
+                        DropdownItem(
+                            text = "打开",
+                            icon = { MenuIcon(Icons.Default.OpenInNew, iosLabel()) },
+                            onClick = { openSavedMedia(context, savedUri) },
+                        ),
+                        DropdownItem(
+                            text = "分享",
+                            icon = { MenuIcon(Icons.Default.Share, iosLabel()) },
+                            onClick = { shareSavedMedia(context, savedUri) },
+                        ),
+                        DropdownItem(
+                            text = "复制保存位置",
+                            icon = { MenuIcon(Icons.Default.ContentCopy, iosLabel()) },
+                            onClick = { copySavedLocation(context, savedUri) },
+                        ),
+                    ),
+                    trigger = {
+                        RowButton(Icons.Default.MoreVert, "更多", onClick = { showMenu = true })
+                    },
+                )
             }
         }
         if (task.status == DownloadStatus.Downloading || task.status == DownloadStatus.Queued || task.status == DownloadStatus.Paused) {
@@ -417,7 +442,7 @@ private fun RowButton(
         tint = tint,
         modifier = Modifier
             .size(34.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(ContinuousRoundedRectangle(10.dp))
             .clickable(onClick = onClick)
             .padding(7.dp),
     )
