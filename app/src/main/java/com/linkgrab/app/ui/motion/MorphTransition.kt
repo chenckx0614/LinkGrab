@@ -62,6 +62,7 @@ import com.haooz.nexioui.motion.morphClip
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.navigationback.LocalNexioPredictiveBackEnabled
 import com.haooz.nexioui.window.ScreenCornerRadiiPx as NexioScreenCornerRadiiPx
+import com.linkgrab.app.ui.theme.isInDarkTheme
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -107,6 +108,7 @@ fun CircleButtonMorphOverlay(
     content: @Composable (requestClose: () -> Unit) -> Unit,
 ) {
     val density = LocalDensity.current
+    val isDark = isInDarkTheme()
     val scope = rememberCoroutineScope()
     val hasSource = sourceBoundsInWindow.width > 1f && sourceBoundsInWindow.height > 1f
 
@@ -326,8 +328,8 @@ fun CircleButtonMorphOverlay(
             }
         }
 
-        // 3. 过渡期边缘细亮玻璃描边（不含 shadow，避免 Generic 路径渲染出八边形阴影）
-        if (!settled && containerShape != null) {
+        // 3. 过渡期边缘细亮玻璃描边（仅浅色模式绘制；深色模式跳过，避免展开/收回过程中出现一圈白线）
+        if (!isDark && !settled && containerShape != null) {
             val rimAlpha = (1f - p * 1.4f).coerceIn(0f, 1f)
             if (rimAlpha > 0.01f) {
                 Box(

@@ -108,6 +108,9 @@ import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.linkgrab.app.ui.glass.LinkGrabBottomBar
 import com.linkgrab.app.ui.glass.glassRecordingActive
 import com.linkgrab.app.ui.motion.CircleButtonMorphOverlay
+import com.linkgrab.app.ui.motion.NewYearGreeting
+import com.linkgrab.app.ui.motion.NewYearGreetingOverlay
+import com.linkgrab.app.ui.motion.NewYearTheme
 import com.linkgrab.app.ui.motion.SharedViewBridge
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -584,6 +587,10 @@ fun AppNavigation(
     // 这样它退场时缩下去，下面已经是活着的主界面（课程表 oobe 就是这么做的）。
     var guideVisible by remember { mutableStateOf(false) }
     var guideDecided by remember { mutableStateOf(false) }
+    // 2027 新年祝福浮层（2026-12-31 ~ 2027-01-03 期间每天一次，避让引导与直达分享）
+    var newYearVisible by remember { mutableStateOf(false) }
+    var newYearDecided by remember { mutableStateOf(false) }
+    val newYearCopy = remember { NewYearGreeting.copyFor() }
     // 引导最后一页要选材质，先读一下当前档位当默认选中
     val currentMaterial by viewModel.material.collectAsState()
     // 主界面入场：引导在的时候先缩到 1.36、透明；引导开始退场时弹回 1。
@@ -646,6 +653,18 @@ fun AppNavigation(
             guideVisible = true
         }
         guideDecided = true
+    }
+
+    LaunchedEffect(dataLoaded, guideDecided, guideVisible, onMainTabs) {
+        if (!dataLoaded || !guideDecided || guideVisible || !onMainTabs || newYearDecided) {
+            return@LaunchedEffect
+        }
+        newYearDecided = true
+        val activeDay = NewYearGreeting.activeDayKey()
+        val quickLaunch = !initialShareText.isNullOrBlank() || !initialRoute.isNullOrBlank()
+        if (activeDay != null && !quickLaunch && viewModel.newYearSeenDay.value != activeDay) {
+            newYearVisible = true
+        }
     }
 
     // 设置还没读出来、或还没决定要不要显示引导，用一层与应用背景同色的遮挡盖住
@@ -992,6 +1011,16 @@ fun AppNavigation(
                     onFinished = {
                         viewModel.markGuideShown()
                         guideVisible = false
+                    },
+                )
+            }
+            if (newYearVisible) {
+                NewYearGreetingOverlay(
+                    theme = NewYearTheme.AURORA,
+                    copy = newYearCopy,
+                    onDismissFinished = {
+                        viewModel.markNewYearSeen(newYearCopy.dayKey)
+                        newYearVisible = false
                     },
                 )
             }

@@ -115,9 +115,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _customSaveTree = MutableStateFlow<String?>(null)
     val customSaveTree: StateFlow<String?> = _customSaveTree.asStateFlow()
 
-    /** 下载完成按 平台/日期 自动归档子目录，默认开。 */
-    private val _autoOrganize = MutableStateFlow(true)
+    /** 下载完成按 平台/日期 自动归档子目录，默认关。 */
+    private val _autoOrganize = MutableStateFlow(false)
     val autoOrganize: StateFlow<Boolean> = _autoOrganize.asStateFlow()
+    private val _newYearSeenDay = MutableStateFlow<String?>(null)
+    val newYearSeenDay: StateFlow<String?> = _newYearSeenDay.asStateFlow()
     private val _toolboxOpenInBrowser = MutableStateFlow(false)
     val toolboxOpenInBrowser: StateFlow<Boolean> = _toolboxOpenInBrowser.asStateFlow()
 
@@ -284,6 +286,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _material.value = settingsRepository.material.first()
                 _colorMode.value = settingsRepository.colorMode.first()
                 _monetColor.value = settingsRepository.monetColor.first()
+                _newYearSeenDay.value = settingsRepository.newYearSeenDay.first()
                 // 只在第一次安装（本地无任何记录）时展示欢迎页
                 _guideShown.value = !it
                 _dataLoaded.value = true
@@ -338,6 +341,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAutoOrganize(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAutoOrganize(enabled) }
+    }
+
+    fun markNewYearSeen(dayKey: String) {
+        _newYearSeenDay.value = dayKey
+        viewModelScope.launch { settingsRepository.markNewYearSeen(dayKey) }
     }
 
     fun setToolboxOpenInBrowser(enabled: Boolean) {
@@ -1268,14 +1276,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 自定义目录下的子目录（不含 Pictures/Movies 根）：`LinkGrab/平台/yyyyMMdd`。 */
+    /** 自定义目录下的子目录：关闭自动整理时直接存进用户选的目录，不再包一层 LinkGrab。 */
     private fun organizeSubDirs(platform: String?): List<String> {
-        val dirs = mutableListOf("LinkGrab")
-        if (_autoOrganize.value && platform != null) {
-            dirs += platform
-            dirs += java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.CHINA).format(java.util.Date())
+        return if (_autoOrganize.value && platform != null) {
+            listOf(
+                platform,
+                java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.CHINA).format(java.util.Date()),
+            )
+        } else {
+            emptyList()
         }
-        return dirs
     }
 
     /** 3.0 自动归档：开且知道平台 → `LinkGrab/平台/yyyyMMdd`，否则 `LinkGrab`。 */

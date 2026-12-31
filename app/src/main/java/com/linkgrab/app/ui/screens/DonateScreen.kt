@@ -90,8 +90,8 @@ fun DonateScreen(onBack: () -> Unit) {
     }
 }
 
-/** 一位支持者。金额单位元，整数不显示小数。 */
-private data class Supporter(val name: String, val amount: Double)
+/** 一位支持者。金额单位元，整数不显示小数；为 null 时不显示金额。 */
+private data class Supporter(val name: String, val amount: Double? = null)
 
 /**
  * 赞赏名单：手动维护，按时间先后追加（新的放最后）。
@@ -99,6 +99,7 @@ private data class Supporter(val name: String, val amount: Double)
  */
 private val supporters = listOf(
     Supporter("田柒", 10.0),
+    Supporter("哈?啊?", 5.0),
 )
 
 /** 10.0 → 「¥10」，8.8 → 「¥8.8」。 */
@@ -139,11 +140,13 @@ private fun SupporterRow(supporter: Supporter) {
                 .weight(1f)
                 .padding(start = 12.dp),
         )
-        Text(
-            yuanText(supporter.amount),
-            fontSize = 15.sp,
-            color = iosSecondaryLabel(),
-            letterSpacing = (-0.1).sp,
-        )
+        supporter.amount?.let { amount ->
+            Text(
+                yuanText(amount),
+                fontSize = 15.sp,
+                color = iosSecondaryLabel(),
+                letterSpacing = (-0.1).sp,
+            )
+        }
     }
 }

@@ -29,6 +29,12 @@ data class UpdateLogItem(val version: String, val date: String, val changes: Lis
  * 一天里发好几个包时日志列表不再被版本号刷屏。
  */
 private val rawRecentLogs = listOf(
+    UpdateLogItem("4.0.8", "2026-12-31", listOf(
+        "新增 2027 新年祝福开场动画，2026-12-31 至 2027-01-03 期间每天首次打开展示",
+        "下载默认不再按平台和日期新建子相册，自选保存目录也不再多套一层 LinkGrab",
+        "修复深色模式下点开设置页时的过渡白线",
+        "更新微信反馈群二维码，赞赏名单新增 哈?啊?",
+    )),
     UpdateLogItem("4.0.7", "2026-12-30", listOf(
         "引导页材质预览换成实时绘制的新底栏样式",
         "下载管理菜单、并发选择和保存位置按钮统一新样式，修好副标题换行并居中空状态",

@@ -175,7 +175,7 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     IOS26Divider(Modifier.padding(vertical = 4.dp))
                     IOS26ListRow(
                         "自动整理",
-                        "按平台/日期归档到子文件夹",
+                        if (autoOrganize) "按平台/日期新建子文件夹（会产生多个相册）" else "关闭，直接存进目标目录，不再新建子文件夹",
                         leading = { SettingsEntryIcon(SettingsAccent.Orange, NexioIcons.Folder) },
                     ) {
                         IOS26Switch(checked = autoOrganize, onCheckedChange = { viewModel.setAutoOrganize(it) })
@@ -183,8 +183,10 @@ fun DownloadsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     IOS26Divider(Modifier.padding(vertical = 4.dp))
                     IOS26ListRow(
                         "保存位置",
-                        saveTreeName?.let { "自定义目录：$it" }
-                            ?: "默认存到相册 / 视频库的 LinkGrab 文件夹",
+                        saveTreeName?.let {
+                            if (autoOrganize) "自定义目录：$it（按平台/日期建子文件夹）"
+                            else "自定义目录：$it（直接存在此目录）"
+                        } ?: "默认存到相册 / 视频库的 LinkGrab 文件夹",
                         leading = { SettingsEntryIcon(SettingsAccent.Green, NexioIcons.Store) },
                     ) {
                         Row(

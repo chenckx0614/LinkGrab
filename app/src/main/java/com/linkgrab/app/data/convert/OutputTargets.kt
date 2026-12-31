@@ -17,8 +17,8 @@ object OutputTargets {
 
     private const val IMAGE_RELATIVE = "Pictures/LinkGrab/转换"
     private const val AUDIO_RELATIVE = "Music/LinkGrab"
-    private val IMAGE_SUBDIRS = listOf("LinkGrab", "转换")
-    private val AUDIO_SUBDIRS = listOf("LinkGrab")
+    private val IMAGE_SUBDIRS = emptyList<String>()
+    private val AUDIO_SUBDIRS = emptyList<String>()
 
     fun createImage(context: Context, name: String, mime: String, tree: String?): Uri? =
         create(

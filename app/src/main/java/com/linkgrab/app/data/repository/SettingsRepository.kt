@@ -35,6 +35,8 @@ class SettingsRepository(private val context: Context) {
         private val QUALITY_LABEL_KEY = stringPreferencesKey("preferred_quality_label")
         /** 用户用系统文件选择器挑的保存目录（SAF tree uri）；空 = 存到相册默认位置。 */
         private val SAVE_TREE_KEY = stringPreferencesKey("custom_save_tree")
+        /** 2027 新年祝福当天已展示过的日期（如 "2026-12-31"），每天最多弹一次。 */
+        private val NEW_YEAR_SEEN_DAY_KEY = stringPreferencesKey("new_year_2027_seen_day")
     }
 
     val colorMode: Flow<Int> = context.dataStore.data.map { preferences ->
@@ -86,9 +88,9 @@ class SettingsRepository(private val context: Context) {
         (preferences[DOWNLOAD_CONCURRENCY_KEY] ?: 2).coerceIn(1, 4)
     }
 
-    /** 下载完成按平台/日期自动归档子目录，默认开。 */
+    /** 下载完成按平台/日期自动归档子目录，默认关（避免每天新建相册）。 */
     val autoOrganize: Flow<Boolean> = context.dataStore.data.map { preferences ->
-        preferences[AUTO_ORGANIZE_KEY] != 0 // 默认开
+        preferences[AUTO_ORGANIZE_KEY] == 1 // 默认关
     }
 
     /** 工具箱网页类工具是否用系统浏览器打开；默认关（应用内打开）。 */
@@ -204,6 +206,16 @@ class SettingsRepository(private val context: Context) {
     suspend fun setCustomSaveTree(treeUri: String?) {
         context.dataStore.edit { preferences ->
             if (treeUri.isNullOrBlank()) preferences.remove(SAVE_TREE_KEY) else preferences[SAVE_TREE_KEY] = treeUri
+        }
+    }
+
+    val newYearSeenDay: Flow<String?> = context.dataStore.data.map { preferences ->
+        preferences[NEW_YEAR_SEEN_DAY_KEY]
+    }
+
+    suspend fun markNewYearSeen(dayKey: String) {
+        context.dataStore.edit { preferences ->
+            preferences[NEW_YEAR_SEEN_DAY_KEY] = dayKey
         }
     }
 }
